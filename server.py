@@ -1,4 +1,5 @@
 import asyncio
+import difflib
 import io
 import json
 import math
@@ -57,7 +58,7 @@ def normalize(text: str) -> str:
 
 
 def check_exact(player_answer: str, q: Dict[str, Any]) -> Optional[bool]:
-    """Verdict without AI. None means "needs a judge"."""
+    """Verdict without AI. None means 'needs a judge'."""
     if q.get("tap"):  # player_answer is "x,y" as fractions of the picture
         try:
             px, py = (float(v) for v in player_answer.split(","))
@@ -65,17 +66,55 @@ def check_exact(player_answer: str, q: Dict[str, Any]) -> Optional[bool]:
             return False
         x, y, aspect = q["tap"]["point"]
         return math.hypot(px - x, (py - y) / aspect) <= q["deviation"]  # radius in picture widths
+
     given = normalize(player_answer)
-    if given and given in [normalize(a) for a in q["accept"]]:
+    if not given:
+        return False
+
+    norm_accepts = [normalize(a) for a in q.get("accept", []) if normalize(a)]
+    if not norm_accepts and q.get("answer"):
+        norm_accepts = [normalize(q["answer"])]
+
+    # 1. Exact match
+    if given in norm_accepts:
         return True
-    if given in [normalize(o) for o in q.get("options", [])]:
-        return False  # a wrong option button; free speech goes to the AI
-    if q["answer_type"] == "number":
+
+    # 2. Wrong option button
+    norm_options = [normalize(o) for o in q.get("options", []) if normalize(o)]
+    if given in norm_options and given not in norm_accepts:
+        return False
+
+    # 3. Number comparison
+    if q.get("answer_type") == "number" and norm_accepts:
         try:
             diff = float(player_answer.replace(",", ".")) - float(q["accept"][0].replace(",", "."))
-            return abs(diff) <= q["deviation"]
+            return abs(diff) <= q.get("deviation", 0)
         except (ValueError, IndexError):
-            return None
+            pass
+
+    # 4. Fuzzy & Substring Match (handles typos, accents, word subsets)
+    given_words = set(given.split())
+    noise = {"и", "в", "на", "с", "по", "к", "о", "а", "но", "это", "тот", "та", "же", "за", "или", "что", "из"}
+    given_clean = given_words - noise
+
+    for acc in norm_accepts:
+        # Direct substring (e.g. "чип" in "чип и дейл")
+        if len(given) >= 3 and (given in acc or acc in given):
+            return True
+
+        # Word overlap
+        acc_words = set(acc.split())
+        acc_clean = acc_words - noise
+        if acc_clean and given_clean:
+            overlap = acc_clean & given_clean
+            if len(overlap) >= 1 and (len(overlap) / len(acc_clean) >= 0.5 or len(given_clean) <= 2):
+                return True
+
+        # Levenshtein similarity ratio
+        ratio = difflib.SequenceMatcher(None, given, acc).ratio()
+        if ratio >= 0.72:
+            return True
+
     return None
 
 
@@ -126,6 +165,7 @@ class GameRoom:
         self.openai_api_key: Optional[str] = os.environ.get("OPENAI_API_KEY")
         self.ai_host_speech = "Приветствую всех на «Своей Игре»! Сканируйте QR-код и занимайте места!"
         self.pack, self.pack_file, self.round_idx = NO_PACK, "", 0
+        self.game_over = False
         self.reset_game()
         default_pack = os.environ.get("DEFAULT_PACK")
         if default_pack and (PACKS_DIR / default_pack).exists():
@@ -145,11 +185,13 @@ class GameRoom:
         self.pack = load_pack(filename)
         self.pack_file = filename
         self.round_idx = 0
+        self.game_over = False
         self.reset_game()
 
     def reset_game(self):
         self.opened_questions: Set[str] = set()  # "round_theme_question"
         self.picker_player_id: Optional[str] = None
+        self.game_over = False
         self.clear_question()
         for p in self.players.values():
             p["score"] = 0
@@ -160,6 +202,39 @@ class GameRoom:
         self.buzzer_winner_id: Optional[str] = None
         self.last_answer: Optional[Dict[str, Any]] = None
         self.failed: Set[str] = set()  # players who already answered this question wrong
+
+    def check_round_progression(self):
+        if not self.pack or not self.pack.get("rounds"):
+            return
+        themes = self.themes()
+        if not themes:
+            return
+        all_opened = True
+        for ti, t in enumerate(themes):
+            for qi, q in enumerate(t.get("questions", [])):
+                if f"{self.round_idx}_{ti}_{qi}" not in self.opened_questions:
+                    all_opened = False
+                    break
+            if not all_opened:
+                break
+
+        if all_opened:
+            rounds = self.pack["rounds"]
+            if self.round_idx < len(rounds) - 1:
+                self.round_idx += 1
+                next_round = rounds[self.round_idx]["name"]
+                self.clear_question()
+                self.ai_host_speech = f"Все вопросы раунда разыграны! Переходим к следующему: «{next_round}»!"
+            else:
+                self.game_over = True
+                self.clear_question()
+                podium = self.get_podium()
+                winner = podium[0]["name"] if podium else "Победитель"
+                self.ai_host_speech = f"Игра окончена! Все раунды завершены! Победителем становится {winner}! С победой!"
+
+    def get_podium(self) -> list:
+        sorted_p = sorted(self.players.items(), key=lambda x: x[1].get("score", 0), reverse=True)
+        return [{"id": pid, "name": p["name"], "score": p["score"]} for pid, p in sorted_p]
 
     def name_of(self, pid: Optional[str]) -> Optional[str]:
         return self.players.get(pid, {}).get("name")
@@ -234,6 +309,7 @@ class GameRoom:
         self.buzzer_active = False
         self.buzzer_winner_id = None
         self.ai_host_speech = f"Правильный ответ: {self.current_question['answer']}."
+        asyncio.create_task(auto_close_question_after_delay(5.0))
 
     def overturn(self):
         """A human overrules the AI: the last rejected answer counts after all."""
@@ -299,6 +375,9 @@ class GameRoom:
             ),
             "last_answer": self.last_answer,
             "ai_host": {"speech": self.ai_host_speech, "has_key": bool(self.openai_api_key)},
+            "game_over": self.game_over,
+            "podium": self.get_podium(),
+            "total_rounds": len(self.pack.get("rounds", [])),
         }
 
 
@@ -317,6 +396,14 @@ async def broadcast_to_all(data: Dict[str, Any]):
 
 async def broadcast_state():
     await broadcast_to_all({"type": "state_update", "state": room.get_public_state()})
+
+
+async def auto_close_question_after_delay(delay: float):
+    await asyncio.sleep(delay)
+    if room.current_question and room.current_question.get("state") in ("answered", "revealed"):
+        room.clear_question()
+        room.check_round_progression()
+        await broadcast_state()
 
 
 async def submit_answer(pid: str, text: str):
@@ -339,6 +426,7 @@ async def submit_answer(pid: str, text: str):
         return
     if verdict is True:
         room.correct(pid)
+        asyncio.create_task(auto_close_question_after_delay(4.5))
     elif verdict is False:
         room.last_answer["rejected"] = True
         room.wrong(pid)
@@ -495,6 +583,7 @@ async def ws_host(websocket: WebSocket):
                 room.reveal()
             elif action == "close_question":
                 room.clear_question()
+                room.check_round_progression()
             elif action == "reset":
                 room.reset_game()
                 room.ai_host_speech = "Игра сброшена! Начинаем заново!"
@@ -552,6 +641,7 @@ async def ws_player(websocket: WebSocket, player_id: str):
                 if not (q and q["state"] in ("answered", "revealed") and room.picker_player_id in (None, player_id)):
                     continue
                 room.clear_question()
+                room.check_round_progression()
             await broadcast_state()
 
     except WebSocketDisconnect:

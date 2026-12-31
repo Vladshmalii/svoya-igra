@@ -230,6 +230,37 @@
       text-transform: uppercase;
     }
 
+    /* Dedicated Phone Microphone Button */
+    .btn-mic-phone {
+      width: 100%;
+      background: linear-gradient(135deg, #059669, #10b981);
+      border: 2px solid #34d399;
+      border-radius: 10px;
+      padding: 13px;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.4);
+      transition: all 0.15s ease;
+      touch-action: manipulation;
+    }
+    .btn-mic-phone:active {
+      transform: scale(0.98);
+    }
+    .btn-mic-phone.recording {
+      background: linear-gradient(135deg, #dc2626, #ef4444);
+      border-color: #fca5a5;
+      box-shadow: 0 0 25px rgba(239, 68, 68, 0.85);
+      animation: pulse-ring 0.9s infinite;
+    }
+
     /* 4 Quick Choice Options */
     .quick-options-grid {
       display: grid;
@@ -402,6 +433,13 @@
         📢 ТВОЯ ОЧЕРЕДЬ! ОТВЕЧАЙ:
       </div>
 
+      <!-- Dedicated Phone Microphone Button -->
+      <button class="btn-mic-phone" id="btnPhoneMic" onclick="togglePhoneMic()">
+        <span class="mic-icon">🎙</span>
+        <span class="mic-label">НАЖМИ И ГОВОРИ</span>
+      </button>
+      <div id="micStatusText" style="font-size: 11px; font-weight: 700; color: #a7f3d0; text-align: center; min-height: 16px;"></div>
+
       <!-- 4 Quick Tap Options -->
       <div class="quick-options-grid" id="quickOptionsGrid">
         <!-- Injected via JS -->
@@ -409,10 +447,19 @@
 
       <!-- Direct Text Input (Supports native phone keyboard dictation mic!) -->
       <div class="text-ans-row">
-        <input type="text" id="manualAnswerInput" class="input-ans" placeholder="Или напиши ответ / нажми 🎙 на клавиатуре..." />
+        <input type="text" id="manualAnswerInput" class="input-ans" placeholder="Или напиши ответ..." />
         <button class="btn-send-ans" onclick="sendManualAnswer()">ОТПРАВИТЬ</button>
       </div>
     </div>
+  </div>
+
+  <!-- Final Podium Overlay -->
+  <div id="playerPodiumScreen" style="display: none; position: fixed; inset: 0; z-index: 95; background: #090d16; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center;">
+    <div style="font-size: 48px;">🏆</div>
+    <div style="font-size: 22px; font-weight: 900; color: #fbbf24; margin: 8px 0;">ИГРА ЗАВЕРШЕНА!</div>
+    <div style="font-size: 13px; color: #94a3b8; margin-bottom: 20px;">Итоговая таблица лидеров:</div>
+    <div id="playerPodiumList" style="width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px;"></div>
+    <button class="btn-join" onclick="location.reload()">СЫГРАТЬ СНОВА 🔄</button>
   </div>
 
   <!-- "Find it on the picture" -->
@@ -507,6 +554,25 @@
       const me = state.players.find(p => p.id === playerId);
       if (me) {
         document.getElementById('userScore').innerText = me.score;
+      }
+
+      // Check if Game is Over (Podium)
+      const podiumScreen = document.getElementById('playerPodiumScreen');
+      if (state.game_over && state.podium) {
+        podiumScreen.style.display = 'flex';
+        const pList = document.getElementById('playerPodiumList');
+        pList.innerHTML = '';
+        state.podium.forEach((p, idx) => {
+          const row = document.createElement('div');
+          const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '4️⃣';
+          row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px 14px;font-weight:800;';
+          if (idx === 0) row.style.border = '2px solid #fbbf24';
+          row.innerHTML = `<span>${medal} ${p.name}</span><span style="color:#fbbf24;font-family:monospace;">${p.score}</span>`;
+          pList.appendChild(row);
+        });
+        return;
+      } else {
+        podiumScreen.style.display = 'none';
       }
 
       const q = state.current_question;
@@ -661,6 +727,133 @@
     function triggerHaptic(strong) {
       if (navigator.vibrate) {
         navigator.vibrate(strong ? [100, 50, 100] : [40]);
+      }
+    }
+
+    // Phone Microphone Handler (Dual-Mode: Web Speech API + MediaRecorder Audio Upload)
+    let isPhoneRecording = false;
+    let phoneMediaRecorder = null;
+    let phoneAudioChunks = [];
+    let phoneSpeechRecognizer = null;
+
+    async function togglePhoneMic() {
+      const btn = document.getElementById('btnPhoneMic');
+      const status = document.getElementById('micStatusText');
+
+      if (isPhoneRecording) {
+        stopPhoneMic();
+        return;
+      }
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      if (SpeechRecognition) {
+        try {
+          phoneSpeechRecognizer = new SpeechRecognition();
+          phoneSpeechRecognizer.lang = 'ru-RU';
+          phoneSpeechRecognizer.interimResults = true;
+          phoneSpeechRecognizer.continuous = false;
+
+          phoneSpeechRecognizer.onstart = () => {
+            isPhoneRecording = true;
+            btn.classList.add('recording');
+            btn.querySelector('.mic-label').innerText = '🔴 СЛУШАЮ... НАЖМИ ДЛЯ ОТПРАВКИ';
+            status.innerText = 'Говори ответ...';
+          };
+
+          phoneSpeechRecognizer.onresult = (e) => {
+            const transcript = Array.from(e.results).map(r => r[0].transcript).join('');
+            document.getElementById('manualAnswerInput').value = transcript;
+            status.innerText = `Слышу: «${transcript}»`;
+          };
+
+          phoneSpeechRecognizer.onend = () => {
+            stopPhoneMic();
+            const text = document.getElementById('manualAnswerInput').value.trim();
+            if (text) {
+              sendAnswer(text);
+              status.innerText = `Отправлено: «${text}»`;
+            }
+          };
+
+          phoneSpeechRecognizer.onerror = (e) => {
+            console.warn('SpeechRecognition error, falling back to MediaRecorder:', e);
+            stopPhoneMic();
+            startMediaRecorderAudio();
+          };
+
+          phoneSpeechRecognizer.start();
+          return;
+        } catch (err) {
+          console.warn('SpeechRecognition start failed, falling back to MediaRecorder:', err);
+        }
+      }
+
+      startMediaRecorderAudio();
+    }
+
+    async function startMediaRecorderAudio() {
+      const btn = document.getElementById('btnPhoneMic');
+      const status = document.getElementById('micStatusText');
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        phoneAudioChunks = [];
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+        phoneMediaRecorder = new MediaRecorder(stream, { mimeType });
+
+        phoneMediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) phoneAudioChunks.push(e.data);
+        };
+
+        phoneMediaRecorder.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          status.innerText = '⏳ Распознавание аудио...';
+          const q = latestState && latestState.current_question;
+          if (!q) return;
+
+          const audioBlob = new Blob(phoneAudioChunks, { type: mimeType });
+          try {
+            const resp = await fetch(`/api/voice_answer?player_id=${encodeURIComponent(playerId)}&question_id=${encodeURIComponent(q.id)}`, {
+              method: 'POST',
+              body: audioBlob,
+            });
+            const res = await resp.json();
+            if (res.text) {
+              document.getElementById('manualAnswerInput').value = res.text;
+              status.innerText = `Отправлено: «${res.text}»`;
+            } else {
+              status.innerText = 'Речь не распознана. Введи текст вручную.';
+            }
+          } catch (err) {
+            status.innerText = 'Ошибка отправки аудио.';
+          }
+        };
+
+        phoneMediaRecorder.start();
+        isPhoneRecording = true;
+        btn.classList.add('recording');
+        btn.querySelector('.mic-label').innerText = '🔴 ЗАПИСЬ... НАЖМИ ДЛЯ ОТПРАВКИ';
+        status.innerText = 'Говори сейчас! Затем нажми кнопку еще раз.';
+      } catch (err) {
+        alert('Разрешите доступ к микрофону в настройках браузера!');
+        status.innerText = 'Микрофон недоступен.';
+      }
+    }
+
+    function stopPhoneMic() {
+      const btn = document.getElementById('btnPhoneMic');
+      isPhoneRecording = false;
+      if (btn) {
+        btn.classList.remove('recording');
+        btn.querySelector('.mic-label').innerText = '🎙 НАЖМИ И ГОВОРИ';
+      }
+      if (phoneSpeechRecognizer) {
+        try { phoneSpeechRecognizer.stop(); } catch(e) {}
+        phoneSpeechRecognizer = null;
+      }
+      if (phoneMediaRecorder && phoneMediaRecorder.state !== 'inactive') {
+        phoneMediaRecorder.stop();
       }
     }
 

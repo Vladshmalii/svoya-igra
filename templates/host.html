@@ -504,9 +504,14 @@
         </div>
       </div>
 
-      <!-- Revealed Answer Box -->
-      <div class="answer-box" id="answerBox">
-        ОТВЕТ: <span id="answerText"></span>
+      <!-- Celebratory Answer Banner -->
+      <div class="answer-box" id="answerBox" style="display: none; background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(6, 78, 59, 0.8)); border: 3px solid #10b981; border-radius: 12px; padding: 16px 20px; text-align: center; box-shadow: 0 0 35px rgba(16, 185, 129, 0.6); flex-shrink: 0;">
+        <div id="answerBadge" style="font-size: 14px; font-weight: 900; color: #34d399; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
+          🎉 ПРАВИЛЬНЫЙ ОТВЕТ:
+        </div>
+        <div id="answerText" style="font-size: clamp(22px, 3.8vh, 32px); font-weight: 900; color: #fbbf24; text-shadow: 0 2px 10px rgba(0,0,0,0.8);">
+          ...
+        </div>
       </div>
 
       <!-- Host Controls -->
@@ -521,6 +526,26 @@
           <button class="btn-action btn-close" onclick="closeQuestion()">✖ ЗАКРЫТЬ</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Grand Final Podium Overlay -->
+  <div id="hostPodiumScreen" style="display: none; position: fixed; inset: 0; z-index: 98; background: radial-gradient(circle at center, #111827 0%, #030712 100%); flex-direction: column; align-items: center; justify-content: center; padding: 30px; text-align: center;">
+    <div style="font-size: 64px; animation: bounce 1s infinite alternate;">🏆</div>
+    <div style="font-size: clamp(28px, 5vh, 44px); font-weight: 900; color: #fbbf24; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 10px;">
+      ИГРА ЗАВЕРШЕНА // ЦЕРЕМОНИЯ НАГРАЖДЕНИЯ
+    </div>
+    <div style="font-size: 16px; color: #94a3b8; font-weight: 700; margin-bottom: 24px;">
+      Поздравляем победителей новогодней «Своей Игры»!
+    </div>
+
+    <!-- 3 Pedestals Podium (2nd, 1st, 3rd) -->
+    <div id="podiumPedestals" style="display: flex; align-items: flex-end; justify-content: center; gap: 16px; width: 100%; max-width: 800px; height: 300px; margin-bottom: 28px;">
+      <!-- Injected via JS -->
+    </div>
+
+    <div style="display: flex; gap: 14px;">
+      <button class="btn-action btn-correct" style="font-size: 16px; padding: 14px 28px;" onclick="send({action: 'reset'})">🔄 СЫГРАТЬ СНОВА</button>
     </div>
   </div>
 
@@ -682,6 +707,10 @@
         const ansBox = document.getElementById('answerBox');
         if (q.state === 'revealed' || q.state === 'answered') {
           ansBox.style.display = 'block';
+          const who = gameState.buzzer.winner_name || (gameState.picker && gameState.picker.player_name) || '';
+          document.getElementById('answerBadge').innerText = q.state === 'answered'
+            ? `🎉 ПРАВИЛЬНЫЙ ОТВЕТ! ${who ? `(ОТВЕТИЛ: ${who.toUpperCase()})` : ''}`
+            : '💡 ВРЕМЯ ВЫШЛО! ПРАВИЛЬНЫЙ ОТВЕТ:';
           document.getElementById('answerText').innerText = q.answer;
         } else {
           ansBox.style.display = 'none';
@@ -701,6 +730,46 @@
         document.getElementById('mediaContainer').replaceChildren(); // stops audio and video
         shownMedia = '';
       }
+
+      // Check Game Over (Podium)
+      const hPodium = document.getElementById('hostPodiumScreen');
+      if (gameState.game_over && gameState.podium && gameState.podium.length > 0) {
+        hPodium.style.display = 'flex';
+        renderHostPodium(gameState.podium);
+      } else {
+        hPodium.style.display = 'none';
+      }
+    }
+
+    function renderHostPodium(podium) {
+      const box = document.getElementById('podiumPedestals');
+      box.innerHTML = '';
+      
+      const p1 = podium[0];
+      const p2 = podium[1];
+      const p3 = podium[2];
+
+      const makeCard = (p, rank, height, color, medal, borderGlow) => {
+        if (!p) return '';
+        return `
+          <div style="flex: 1; max-width: 220px; height: ${height}; background: linear-gradient(180deg, #1f2937, #111827); border: 3px solid ${color}; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 18px 10px; box-shadow: 0 0 35px ${borderGlow}; position: relative;">
+            <div style="position: absolute; top: -34px; font-size: 42px;">${medal}</div>
+            <div style="margin-top: 15px; font-size: clamp(16px, 2.5vh, 22px); font-weight: 900; color: #fff; text-align: center; word-break: break-word;">${p.name}</div>
+            <div>
+              <div style="font-size: clamp(22px, 3vh, 32px); font-weight: 900; color: ${color}; font-family: monospace;">${p.score}</div>
+              <div style="font-size: 11px; font-weight: 800; color: #94a3b8; text-transform: uppercase;">ОЧКОВ</div>
+            </div>
+            <div style="font-size: 20px; font-weight: 900; color: ${color}; border-top: 1px solid #374151; width: 100%; text-align: center; padding-top: 8px;">#${rank}</div>
+          </div>
+        `;
+      };
+
+      let html = '';
+      if (p2) html += makeCard(p2, 2, '230px', '#94a3b8', '🥈', 'rgba(148,163,184,0.3)');
+      if (p1) html += makeCard(p1, 1, '290px', '#fbbf24', '👑', 'rgba(251,191,36,0.6)');
+      if (p3) html += makeCard(p3, 3, '190px', '#b45309', '🥉', 'rgba(180,83,9,0.3)');
+
+      box.innerHTML = html;
     }
 
     function send(data) {
