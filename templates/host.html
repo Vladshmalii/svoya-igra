@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Своя Игра // TV Edition 2027</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Montserrat', sans-serif; }
+    
+    /* HARD FIXED 100VH FOR TV / 16:9 - ZERO SCROLLING */
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      max-height: 100vh;
+      overflow: hidden;
+      background: #080c14;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      inset: 0;
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(16, 185, 129, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(124, 58, 237, 0.12) 0%, transparent 40%);
+    }
+
+    /* Top Bar (52px fixed) */
+    header {
+      height: 52px;
+      flex-shrink: 0;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(8px);
+      z-index: 20;
+    }
+    .logo-area { display: flex; align-items: center; gap: 10px; }
+    .tree-icon { font-size: 22px; }
+    .game-title { font-size: 17px; font-weight: 900; letter-spacing: 0.05em; color: #fbbf24; }
+    .round-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; }
+
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    .btn-header { background: #1e293b; border: 1px solid #334155; color: #cbd5e1; padding: 6px 12px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.2s; }
+    .btn-header:hover { background: #334155; color: #ffffff; }
+
+    /* App Layout: Board (Left) + Sidebar (Right) */
+    .app-layout {
+      height: calc(100vh - 52px);
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 14px;
+      padding: 10px 18px;
+      overflow: hidden;
+      width: 100%;
+    }
+
+    /* Board: Strictly fits in vertical space */
+    .board-container {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .board-grid {
+      height: 100%;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      grid-template-rows: auto repeat(8, 1fr);
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .theme-header {
+      background: linear-gradient(135deg, #1e1b4b, #2e1065);
+      border: 1px solid #4c1d95;
+      border-radius: 6px;
+      padding: 6px 8px;
+      text-align: center;
+      font-weight: 800;
+      font-size: clamp(10px, 1.25vh, 12px);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #e0e7ff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+    }
+    .question-cell {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      border: 1px solid #334155;
+      border-radius: 6px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(16px, 2.6vh, 24px);
+      font-weight: 900;
+      color: #fbbf24;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .question-cell:hover:not(.opened) {
+      transform: scale(1.02);
+      border-color: #f59e0b;
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.4);
+      background: #283548;
+    }
+    .question-cell.opened {
+      opacity: 0.15;
+      cursor: not-allowed;
+      border-color: #1e293b;
+      color: #475569;
+    }
+
+    /* Sidebar (Fits strictly within height) */
+    .sidebar {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    /* Compact QR Card */
+    .qr-card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 10px 12px;
+      text-align: center;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .qr-img { width: 85px; height: 85px; border-radius: 6px; border: 2px solid #10b981; flex-shrink: 0; }
+    .qr-info { text-align: left; }
+    .qr-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #10b981; margin-bottom: 4px; }
+    .qr-url { font-family: monospace; font-size: 11px; color: #cbd5e1; font-weight: 700; }
+
+    /* AI Host Card */
+    .ai-host-card {
+      background: #1e1e2e;
+      border: 1px solid #3b3b54;
+      border-left: 3px solid #8b5cf6;
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .ai-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: #8b5cf6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .ai-name { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #a78bfa; }
+    .ai-bubble { font-size: 11px; line-height: 1.35; color: #f1f5f9; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    /* Players Scoreboard */
+    .players-card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 12px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .players-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; flex-shrink: 0; }
+    .players-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; }
+    .player-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: #1f2937;
+      border: 1px solid #374151;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .player-row.buzzer-winner {
+      border-color: #10b981;
+      background: rgba(16, 185, 129, 0.2);
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.4);
+    }
+    .p-name { font-size: 13px; font-weight: 700; color: #ffffff; }
+    .p-score { font-size: 15px; font-weight: 900; color: #fbbf24; font-family: monospace; }
+
+    /* Question Modal (Scaled for TV 100vh) */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 13, 0.96);
+      backdrop-filter: blur(16px);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-overlay.open { display: flex; }
+    .question-modal {
+      width: 100%;
+      max-width: 1020px;
+      max-height: 94vh;
+      background: #0f172a;
+      border: 2px solid #334155;
+      border-radius: 14px;
+      padding: 24px 32px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow: hidden;
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 10px;
+      flex-shrink: 0;
+    }
+    .q-theme { font-size: 14px; font-weight: 800; text-transform: uppercase; color: #a78bfa; letter-spacing: 0.06em; }
+    .q-price { font-size: 24px; font-weight: 900; color: #fbbf24; }
+
+    .q-body {
+      font-size: clamp(20px, 3vh, 28px);
+      font-weight: 700;
+      line-height: 1.35;
+      color: #ffffff;
+      text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      padding: 6px 0;
+    }
+
+    /* Media Clues */
+    #mediaContainer { flex-shrink: 0; }
+    #qImage { max-height: 200px; max-width: 100%; object-fit: contain; border-radius: 8px; margin: 0 auto; border: 2px solid #334155; display: block; }
+    #qAudioWave { padding: 10px; background: rgba(124, 58, 237, 0.2); border: 1px solid #7c3aed; border-radius: 8px; color: #c4b5fd; font-weight: 800; font-size: 14px; text-align: center; }
+
+    /* Voice Answer Box */
+    #voiceAnswerBox {
+      background: rgba(59, 130, 246, 0.2);
+      border: 1px solid #3b82f6;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 16px;
+      font-weight: 800;
+      color: #93c5fd;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    /* Buzzer Notification */
+    .buzzer-status-box {
+      padding: 12px 18px;
+      border-radius: 8px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .buzzer-status-box.active {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: #f59e0b;
+      color: #fbbf24;
+    }
+    .buzzer-status-box.winner {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: #10b981;
+      color: #34d399;
+      font-size: 20px;
+    }
+
+    /* Character Easter Egg Animation Layer */
+    #playerAnimationLayer {
+      height: 90px;
+      overflow: hidden;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px dashed #475569;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    /* Answer Box */
+    .answer-box {
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid #10b981;
+      border-radius: 8px;
+      padding: 12px 18px;
+      font-size: 18px;
+      font-weight: 800;
+      color: #34d399;
+      text-align: center;
+      flex-shrink: 0;
+      display: none;
+    }
+
+    /* Host Controls */
+    .modal-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid #1e293b;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .btn-action {
+      padding: 10px 18px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s;
+    }
+    .btn-correct { background: #10b981; color: #ffffff; }
+    .btn-wrong { background: #ef4444; color: #ffffff; }
+    .btn-reveal { background: #3b82f6; color: #ffffff; }
+    .btn-close { background: #334155; color: #f8fafc; }
+
+    /* Animations */
+    @keyframes beer-wiggle {
+      0%, 100% { transform: scale(1) rotate(-3deg); }
+      50% { transform: scale(1.08) rotate(3deg); }
+    }
+    @keyframes drive-truck {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(120%); }
+    }
+    @keyframes run-poodle {
+      0% { transform: translateX(-120%) translateY(0); }
+      50% { transform: translateX(0) translateY(-8px); }
+      100% { transform: translateX(120%) translateY(0); }
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="logo-area">
+      <span class="tree-icon">🎄</span>
+      <div>
+        <div class="game-title">СВОЯ ИГРА // 2027</div>
+      </div>
+      <span class="round-badge" id="roundName" style="background: rgba(16,185,129,0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.3);">Новогодний Раунд</span>
+      <span id="aiStatusPill" class="round-badge" style="background: rgba(148,163,184,0.15); color: #94a3b8; border: 1px solid #475569;">⚪ Офлайн-режим</span>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn-header" onclick="openKeyModal()">⚙️ Ключ OpenAI</button>
+      <button class="btn-header" onclick="speakAI()">🔊 Озвучить AI</button>
+      <button class="btn-header" onclick="resetGame()">🔄 Сброс игры</button>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div class="app-layout">
+    <!-- Game Board (5 x 8) -->
+    <div class="board-container">
+      <div class="board-grid" id="boardGrid">
+        <!-- Injected via JS -->
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <!-- QR Code -->
+      <div class="qr-card">
+        <img src="/static/qr.png" class="qr-img" alt="QR Code" />
+        <div class="qr-info">
+          <div class="qr-title">📱 ИГРАТЬ С ТЕЛЕФОНА</div>
+          <div class="qr-url" id="joinUrl">212.47.69.32:7777/play</div>
+        </div>
+      </div>
+
+      <!-- AI Host Box -->
+      <div class="ai-host-card">
+        <div class="ai-avatar" id="aiAvatar">🤖</div>
+        <div class="ai-content">
+          <div class="ai-name">AI ВЕДУЩИЙ</div>
+          <div class="ai-bubble" id="aiSpeech">Сканируйте QR-код и занимайте места за кнопками!</div>
+        </div>
+      </div>
+
+      <!-- Players -->
+      <div class="players-card">
+        <div class="players-title">
+          <span>УЧАСТНИКИ</span>
+          <span id="playersCount">0 игроков</span>
+        </div>
+        <div class="players-list" id="playersList">
+          <!-- Injected via JS -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Question Fullscreen Modal -->
+  <div class="modal-overlay" id="questionModal">
+    <div class="question-modal">
+      <div class="modal-header">
+        <div class="q-theme" id="modalTheme">ТЕМА ВОПРОСА</div>
+        <div class="q-price" id="modalPrice">500</div>
+      </div>
+
+      <div class="q-body" id="modalQuestion">
+        Текст вопроса появится здесь...
+      </div>
+
+      <!-- Media Clues: Image & Audio -->
+      <div id="mediaContainer" style="display: none; text-align: center;">
+        <img id="qImage" style="display: none;" />
+        <div id="qAudioWave" style="display: none;">
+          🎵 СЛУШАЙТЕ ХИТ... ЖМИТЕ КНОПКУ, ЧТОБЫ НАЗВАТЬ!
+          <audio id="qAudio"></audio>
+        </div>
+      </div>
+
+      <!-- Voice Answer Box from Player's Phone -->
+      <div id="voiceAnswerBox" style="display: none;">
+        🎙 <span id="voiceAnswerSpeaker">Игрок</span>: «<span id="voiceAnswerText">...</span>»
+      </div>
+
+      <!-- Buzzer Notification -->
+      <div class="buzzer-status-box" id="buzzerStatusBox">
+        <span id="buzzerText">КНОПКИ АКТИВНЫ! НАЖИМАЙТЕ НА ТЕЛЕФОНАХ!</span>
+      </div>
+
+      <!-- Interactive Easter Egg Animation Layer for the 4 Players -->
+      <div id="playerAnimationLayer" style="display: none;">
+        <!-- 1. Vlad: Beer Mug with Splashing Animation -->
+        <div id="animBeer" style="display: none; width: 100%; height: 100%; position: relative; cursor: pointer;" onclick="splashBeer()">
+          <div style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center;">
+            <div id="beerIcon" style="font-size: 48px; filter: drop-shadow(0 0 20px #fbbf24); animation: beer-wiggle 1s infinite ease-in-out;">🍺</div>
+            <div style="font-size: 11px; font-weight: 900; color: #fbbf24; text-transform: uppercase;">ВЛАДОС ЗАЛИВАЕТ ПЕННОЕ // КЛИКНИ НА БОКАЛ! 🍻</div>
+          </div>
+        </div>
+
+        <!-- 2. Yulia: Zoomer TikTok ASMR Spinner -->
+        <div id="animTiktok" style="display: none; width: 100%; height: 100%; position: relative;">
+          <div style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center;">
+            <div style="width: 44px; height: 44px; margin: 0 auto 6px; border: 4px dashed #ec4899; border-top-color: #06b6d4; border-radius: 50%; animation: spin 0.8s infinite linear;"></div>
+            <div style="font-size: 11px; font-weight: 900; color: #f472b6; text-transform: uppercase;">ЮЛЯ В ЗУМЕРСКОМ ТИКТОК-ТРАНСЕ 💫 ASMR ШАРИКИ</div>
+          </div>
+        </div>
+
+        <!-- 3. Alexey / Bashka: Driving KAMAZ -->
+        <div id="animKamaz" style="display: none; width: 100%; height: 100%; position: relative; overflow: hidden;">
+          <div style="position: absolute; top: 15px; font-size: 46px; display: flex; align-items: center; gap: 8px; animation: drive-truck 4s infinite linear;">
+            <span>🚛</span>
+            <span style="font-size: 12px; font-weight: 900; color: #fb923c; background: #000; padding: 2px 6px; border-radius: 4px; border: 1px solid #f97316; white-space: nowrap;">БАШКА ЕДЕТ НА КАМАЗЕ! БИ-БИП! 🚨</span>
+          </div>
+        </div>
+
+        <!-- 4. Seryozha / Panya: Running Poodle Dog -->
+        <div id="animPoodle" style="display: none; width: 100%; height: 100%; position: relative; overflow: hidden;">
+          <div style="position: absolute; top: 15px; font-size: 46px; display: flex; align-items: center; gap: 8px; animation: run-poodle 3.2s infinite linear;">
+            <span>🐩</span>
+            <span style="font-size: 12px; font-weight: 900; color: #38bdf8; background: #000; padding: 2px 6px; border-radius: 4px; border: 1px solid #0284c7; white-space: nowrap;">ПАНЯ БЕЖИТ С ПУДЕЛЕМ! ТЯВ-ТЯВ! 🐾</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Revealed Answer Box -->
+      <div class="answer-box" id="answerBox">
+        ОТВЕТ: <span id="answerText"></span>
+      </div>
+
+      <!-- Host Controls -->
+      <div class="modal-controls">
+        <div style="display: flex; gap: 8px;">
+          <button class="btn-action btn-correct" onclick="awardPoints(true)">✅ ПРАВИЛЬНО (+<span id="btnPlusPrice">100</span>)</button>
+          <button class="btn-action btn-wrong" onclick="awardPoints(false)">❌ НЕПРАВИЛЬНО (-<span id="btnMinusPrice">100</span>)</button>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn-action btn-reveal" onclick="revealAnswer()">💡 ОТВЕТ</button>
+          <button class="btn-action btn-close" onclick="closeQuestion()">✖ ЗАКРЫТЬ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OpenAI Key Modal -->
+  <div class="modal-overlay" id="keyModal" style="display: none;">
+    <div class="question-modal" style="max-width: 480px; padding: 24px;">
+      <div class="modal-header">
+        <div class="q-theme">⚙️ ПОДКЛЮЧЕНИЕ OPENAI GPT-4o</div>
+        <button onclick="closeKeyModal()" style="background:none;border:none;color:#94a3b8;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <p style="font-size: 12px; color: #94a3b8; line-height: 1.4;">
+        Введите ключ OpenAI API (<code style="color:#fbbf24;">sk-...</code>). Это включит живого ИИ-ведущего: остроумные комментарии, оценку спорных ответов и праздничные шутки.
+      </p>
+      <input type="password" id="inputApiKey" placeholder="sk-proj-..." style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:13px;outline:none;" />
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn-header" onclick="closeKeyModal()">Отмена</button>
+        <button class="btn-action btn-correct" style="padding:8px 16px;font-size:12px;" onclick="saveApiKey()">Сохранить ключ</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+    let gameState = null;
+
+    function connectWS() {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${window.location.host}/ws/host`);
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === 'state_update') {
+          gameState = data.state;
+          renderGame();
+        } else if (data.type === 'buzzer_hit') {
+          playBuzzerSound();
+        }
+      };
+
+      ws.onclose = () => {
+        setTimeout(connectWS, 2000);
+      };
+    }
+
+    function renderGame() {
+      if (!gameState) return;
+
+      const pill = document.getElementById('aiStatusPill');
+      if (gameState.ai_host.has_key) {
+        pill.innerText = '🟢 GPT-4o Ведущий';
+        pill.style.background = 'rgba(16, 185, 129, 0.2)';
+        pill.style.color = '#34d399';
+        pill.style.borderColor = '#10b981';
+      } else {
+        pill.innerText = '⚪ Офлайн-режим';
+        pill.style.background = 'rgba(148, 163, 184, 0.15)';
+        pill.style.color = '#94a3b8';
+        pill.style.borderColor = '#475569';
+      }
+
+      document.getElementById('roundName').innerText = gameState.round_name || 'Раунд';
+      document.getElementById('aiSpeech').innerText = gameState.ai_host.speech;
+      document.getElementById('joinUrl').innerText = window.location.host + '/play';
+
+      // Render Board (5 columns x 8 rows)
+      const board = document.getElementById('boardGrid');
+      board.innerHTML = '';
+
+      // 1. Theme Headers
+      gameState.themes.forEach(t => {
+        const th = document.createElement('div');
+        th.className = 'theme-header';
+        th.innerText = t.name;
+        board.appendChild(th);
+      });
+
+      // 2. Question Cells (Row by Row: 8 rows of 5 columns)
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 5; c++) {
+          const theme = gameState.themes[c];
+          const q = theme.questions[r];
+          const cell = document.createElement('div');
+          cell.className = 'question-cell' + (q.is_opened ? ' opened' : '');
+          cell.innerText = q.price;
+
+          if (!q.is_opened) {
+            cell.onclick = () => selectQuestion(c, r);
+          }
+          board.appendChild(cell);
+        }
+      }
+
+      // Render Players
+      const pList = document.getElementById('playersList');
+      pList.innerHTML = '';
+      document.getElementById('playersCount').innerText = `${gameState.players.length} участников`;
+
+      gameState.players.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'player-row' + (p.is_winner ? ' buzzer-winner' : '');
+        row.innerHTML = `
+          <div class="p-name">${p.is_winner ? '🚨 ' : ''}${p.name}</div>
+          <div class="p-score">${p.score}</div>
+        `;
+        pList.appendChild(row);
+      });
+
+      // Render Active Question Modal
+      const modal = document.getElementById('questionModal');
+      const q = gameState.current_question;
+      if (q) {
+        modal.classList.add('open');
+        document.getElementById('modalTheme').innerText = q.theme_name;
+        document.getElementById('modalPrice').innerText = q.price;
+        document.getElementById('modalQuestion').innerText = q.question;
+        document.getElementById('btnPlusPrice').innerText = q.price;
+        document.getElementById('btnMinusPrice').innerText = q.price;
+
+        // Handle Media Clues
+        const mediaContainer = document.getElementById('mediaContainer');
+        const qImg = document.getElementById('qImage');
+        const qWave = document.getElementById('qAudioWave');
+        const qAudio = document.getElementById('qAudio');
+
+        if (q.image) {
+          mediaContainer.style.display = 'block';
+          qImg.style.display = 'block';
+          qImg.src = q.image;
+        } else {
+          qImg.style.display = 'none';
+        }
+
+        if (q.audio) {
+          mediaContainer.style.display = 'block';
+          qWave.style.display = 'block';
+          if (!qAudio.src.endsWith(q.audio)) {
+            qAudio.src = q.audio;
+            qAudio.play().catch(() => {});
+          }
+        } else {
+          qWave.style.display = 'none';
+          qAudio.pause();
+        }
+
+        // If someone buzzed, pause audio
+        if (gameState.buzzer.winner_name && q.audio) {
+          qAudio.pause();
+        }
+
+        // Voice Answer display
+        const voiceBox = document.getElementById('voiceAnswerBox');
+        if (gameState.last_answer) {
+          voiceBox.style.display = 'block';
+          document.getElementById('voiceAnswerSpeaker').innerText = gameState.last_answer.player_name;
+          document.getElementById('voiceAnswerText').innerText = gameState.last_answer.text;
+        } else {
+          voiceBox.style.display = 'none';
+        }
+
+        // Trigger Personalized Character Animation while player answers
+        updatePlayerAnimation(gameState.buzzer.winner_name);
+
+        const bBox = document.getElementById('buzzerStatusBox');
+        if (gameState.buzzer.winner_name) {
+          bBox.className = 'buzzer-status-box winner';
+          bBox.innerText = `🚨 ОТВЕЧАЕТ: ${gameState.buzzer.winner_name.toUpperCase()}!`;
+        } else if (gameState.buzzer.active) {
+          bBox.className = 'buzzer-status-box active';
+          bBox.innerText = '⚡ КНОПКИ АКТИВНЫ! НАЖИМАЙТЕ НА ТЕЛЕФОНАХ!';
+        } else {
+          bBox.className = 'buzzer-status-box';
+          bBox.innerText = 'Ожидание...';
+        }
+
+        const ansBox = document.getElementById('answerBox');
+        if (q.state === 'revealed' || q.state === 'answered') {
+          ansBox.style.display = 'block';
+          document.getElementById('answerText').innerText = q.answer;
+        } else {
+          ansBox.style.display = 'none';
+        }
+      } else {
+        modal.classList.remove('open');
+      }
+    }
+
+    function selectQuestion(tIdx, qIdx) {
+      if (!ws) return;
+      ws.send(JSON.stringify({
+        action: 'select_question',
+        theme_idx: tIdx,
+        q_idx: qIdx,
+      }));
+    }
+
+    function awardPoints(isCorrect) {
+      if (!ws || !gameState.buzzer.winner_id) {
+        alert('Сначала кто-то должен нажать кнопку!');
+        return;
+      }
+      ws.send(JSON.stringify({
+        action: 'award',
+        player_id: gameState.buzzer.winner_id,
+        points: gameState.current_question.price,
+        correct: isCorrect,
+      }));
+    }
+
+    function revealAnswer() {
+      if (!ws) return;
+      ws.send(JSON.stringify({ action: 'reveal_answer' }));
+    }
+
+    function closeQuestion() {
+      if (!ws) return;
+      ws.send(JSON.stringify({ action: 'close_question' }));
+    }
+
+    function resetGame() {
+      if (confirm('Сбросить счет и открыть все вопросы заново?')) {
+        ws.send(JSON.stringify({ action: 'reset' }));
+      }
+    }
+
+    function playBuzzerSound() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(440, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.25);
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.4);
+      } catch (e) {}
+    }
+
+    function speakAI() {
+      if (!gameState || !window.speechSynthesis) return;
+      const text = gameState.ai_host.speech;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    }
+
+    function updatePlayerAnimation(winnerName) {
+      const layer = document.getElementById('playerAnimationLayer');
+      const animBeer = document.getElementById('animBeer');
+      const animTiktok = document.getElementById('animTiktok');
+      const animKamaz = document.getElementById('animKamaz');
+      const animPoodle = document.getElementById('animPoodle');
+
+      if (!winnerName) {
+        layer.style.display = 'none';
+        return;
+      }
+
+      layer.style.display = 'block';
+      [animBeer, animTiktok, animKamaz, animPoodle].forEach(el => el.style.display = 'none');
+
+      const name = winnerName.toLowerCase();
+      if (name.includes('влад') || name.includes('vlad')) {
+        animBeer.style.display = 'block';
+      } else if (name.includes('юля') || name.includes('yulia') || name.includes('юли')) {
+        animTiktok.style.display = 'block';
+      } else if (name.includes('башка') || name.includes('bashka') || name.includes('алексей') || name.includes('alexey') || name.includes('лех') || name.includes('лёш')) {
+        animKamaz.style.display = 'block';
+      } else if (name.includes('паня') || name.includes('panya') || name.includes('серёж') || name.includes('сереж') || name.includes('сергей') || name.includes('seryozha')) {
+        animPoodle.style.display = 'block';
+      } else {
+        animBeer.style.display = 'block';
+      }
+    }
+
+    function splashBeer() {
+      const icon = document.getElementById('beerIcon');
+      icon.innerText = '🍻';
+      setTimeout(() => { icon.innerText = '🍺'; }, 800);
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.setValueAtTime(1200, ctx.currentTime);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.3);
+      } catch(e) {}
+    }
+
+    function openKeyModal() {
+      document.getElementById('keyModal').style.display = 'flex';
+    }
+    function closeKeyModal() {
+      document.getElementById('keyModal').style.display = 'none';
+    }
+    async function saveApiKey() {
+      const key = document.getElementById('inputApiKey').value.trim();
+      if (!key) return;
+      try {
+        await fetch('/api/set_key', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({api_key: key})
+        });
+        closeKeyModal();
+        alert('Ключ OpenAI успешно сохранен!');
+      } catch(e) {
+        alert('Ошибка сохранения ключа');
+      }
+    }
+
+    connectWS();
+  </script>
+</body>
+</html>

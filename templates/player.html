@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Пульт игрока // Своя Игра</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Montserrat', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body {
+      background: #090d16;
+      color: #f8fafc;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* Join Screen */
+    .screen-join {
+      position: fixed;
+      inset: 0;
+      background: #090d16;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .join-box {
+      width: 100%;
+      max-width: 380px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 16px;
+      padding: 24px;
+      text-align: center;
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
+    }
+    .join-icon { font-size: 38px; margin-bottom: 8px; }
+    .join-title { font-size: 20px; font-weight: 900; color: #fbbf24; margin-bottom: 4px; }
+    .join-subtitle { font-size: 12px; color: #94a3b8; margin-bottom: 16px; }
+
+    /* Quick Name Buttons */
+    .quick-names-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .btn-quick-name {
+      background: #1f2937;
+      border: 1px solid #374151;
+      border-radius: 8px;
+      padding: 12px 8px;
+      color: #f1f5f9;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-quick-name:active {
+      background: #fbbf24;
+      color: #0f172a;
+      border-color: #f59e0b;
+      transform: scale(0.97);
+    }
+
+    .join-input {
+      width: 100%;
+      background: #1f2937;
+      border: 1px solid #374151;
+      border-radius: 8px;
+      padding: 12px 14px;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      text-align: center;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    .join-input:focus { border-color: #fbbf24; }
+    .btn-join {
+      width: 100%;
+      background: #fbbf24;
+      color: #0f172a;
+      border: none;
+      padding: 13px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 900;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    /* In-Game Header */
+    .player-header {
+      height: 52px;
+      background: #111827;
+      border-bottom: 1px solid #1f2937;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      flex-shrink: 0;
+    }
+    .user-info { display: flex; align-items: center; gap: 8px; }
+    .user-dot { width: 10px; height: 10px; border-radius: 50%; background: #10b981; }
+    .user-name { font-size: 15px; font-weight: 800; color: #f1f5f9; }
+    .user-score { font-size: 18px; font-weight: 900; color: #fbbf24; font-family: monospace; }
+
+    /* Question Banner */
+    .status-banner {
+      padding: 10px 16px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .banner-theme { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #a78bfa; letter-spacing: 0.08em; }
+    .banner-price { font-size: 16px; font-weight: 900; color: #fbbf24; }
+
+    /* Buzzer Area */
+    .buzzer-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      position: relative;
+      overflow-y: auto;
+    }
+
+    .buzzer-btn {
+      width: 200px;
+      height: 200px;
+      border-radius: 50%;
+      border: 8px solid #374151;
+      background: linear-gradient(145deg, #1f2937, #111827);
+      color: #64748b;
+      font-size: 18px;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      touch-action: manipulation;
+      flex-shrink: 0;
+    }
+
+    .buzzer-btn.active {
+      background: radial-gradient(circle, #ef4444 0%, #b91c1c 100%);
+      border-color: #fca5a5;
+      color: #ffffff;
+      box-shadow: 0 0 35px rgba(239, 68, 68, 0.8);
+      animation: pulse-ring 1s infinite;
+      cursor: pointer;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+      100% { transform: scale(1); }
+    }
+
+    .buzzer-btn.winner {
+      background: radial-gradient(circle, #10b981 0%, #047857 100%) !important;
+      border-color: #6ee7b7 !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 40px rgba(16, 185, 129, 0.8) !important;
+      animation: none !important;
+    }
+
+    .buzzer-btn.other-won {
+      background: #1f2937;
+      border-color: #374151;
+      color: #f87171;
+      font-size: 14px;
+    }
+
+    .status-hint {
+      margin-top: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      text-align: center;
+    }
+
+    /* Winner Answer Panel (When You Win Buzzer) */
+    .answer-panel {
+      display: none;
+      width: 100%;
+      max-width: 360px;
+      flex-direction: column;
+      gap: 10px;
+      background: #111827;
+      border: 2px solid #10b981;
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 10px 30px rgba(16, 185, 129, 0.25);
+      animation: fadeIn 0.2s ease;
+      margin-top: 10px;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .vocal-alert {
+      background: #064e3b;
+      border: 1px solid #059669;
+      border-radius: 8px;
+      padding: 8px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 800;
+      color: #a7f3d0;
+      text-transform: uppercase;
+    }
+
+    /* 4 Quick Choice Options */
+    .quick-options-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .btn-opt {
+      background: #1e293b;
+      border: 1px solid #3b82f6;
+      border-radius: 8px;
+      padding: 12px 8px;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      line-height: 1.25;
+      transition: all 0.1s ease;
+    }
+    .btn-opt:active {
+      background: #3b82f6;
+      transform: scale(0.96);
+    }
+
+    .text-ans-row { display: flex; gap: 8px; }
+    .input-ans {
+      flex: 1;
+      background: #1f2937;
+      border: 1px solid #374151;
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      outline: none;
+    }
+    .input-ans:focus { border-color: #10b981; }
+    .btn-send-ans {
+      background: #10b981;
+      color: #fff;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    /* Winner Topic Chooser Overlay */
+    .picker-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 13, 22, 0.96);
+      backdrop-filter: blur(14px);
+      z-index: 80;
+      display: none;
+      flex-direction: column;
+      padding: 18px 14px;
+      overflow-y: auto;
+    }
+    .picker-overlay.open { display: flex; }
+    .picker-title {
+      font-size: 16px;
+      font-weight: 900;
+      color: #fbbf24;
+      text-align: center;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .picker-subtitle {
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .picker-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .picker-theme-group {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .picker-theme-name {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #a78bfa;
+      margin-bottom: 6px;
+    }
+    .picker-prices-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .btn-pick-q {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #fbbf24;
+      border-radius: 6px;
+      padding: 8px 0;
+      font-size: 13px;
+      font-weight: 900;
+      text-align: center;
+      cursor: pointer;
+    }
+    .btn-pick-q.disabled {
+      opacity: 0.15;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Join Screen -->
+  <div class="screen-join" id="screenJoin">
+    <div class="join-box">
+      <div class="join-icon">🎄</div>
+      <div class="join-title">СВОЯ ИГРА</div>
+      <div class="join-subtitle">Выбери себя или введи имя:</div>
+
+      <div class="quick-names-grid">
+        <button class="btn-quick-name" onclick="selectQuickName('Влад')">🍺 Влад</button>
+        <button class="btn-quick-name" onclick="selectQuickName('Юля')">💖 Юля</button>
+        <button class="btn-quick-name" onclick="selectQuickName('Башка')">🚛 Башка</button>
+        <button class="btn-quick-name" onclick="selectQuickName('Паня')">🐩 Паня</button>
+      </div>
+
+      <input type="text" id="inputName" class="join-input" placeholder="Или введи имя..." maxlength="15" autofocus />
+      <button class="btn-join" onclick="joinGame()">ПОГНАЛИ В ИГРУ!</button>
+    </div>
+  </div>
+
+  <!-- In-Game Header -->
+  <div class="player-header">
+    <div class="user-info">
+      <div class="user-dot"></div>
+      <div class="user-name" id="userName">Игрок</div>
+    </div>
+    <div class="user-score" id="userScore">0</div>
+  </div>
+
+  <!-- Question Banner -->
+  <div class="status-banner">
+    <div class="banner-theme" id="bannerTheme">ОЖИДАНИЕ РАУНДА</div>
+    <div class="banner-price" id="bannerPrice">ВЫБОР ВОПРОСА</div>
+  </div>
+
+  <!-- Buzzer Area -->
+  <div class="buzzer-area">
+    <button class="buzzer-btn" id="buzzerBtn" onclick="pressBuzzer()">
+      ЖДИ ВОПРОС
+    </button>
+    <div class="status-hint" id="statusHint">Ведущий выбирает вопрос на экране...</div>
+
+    <!-- Autonomous Mode: Choose Question Button -->
+    <button class="btn-open-picker" id="btnOpenPicker" style="display: none; margin-top: 14px; background: #fbbf24; color: #0f172a; border: none; padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: 900; text-transform: uppercase; cursor: pointer; box-shadow: 0 4px 14px rgba(251, 191, 36, 0.4);" onclick="openPickerModal()">
+      🎲 ВЫБРАТЬ ВОПРОС НА ТАБЛО
+    </button>
+
+    <!-- Winner Answer Panel -->
+    <div class="answer-panel" id="answerPanel">
+      <div class="vocal-alert">
+        📢 ТВОЯ ОЧЕРЕДЬ! ГОВОРИ ВСЛУХ ИЛИ ВЫБИРАЙ:
+      </div>
+
+      <!-- 4 Quick Tap Options -->
+      <div class="quick-options-grid" id="quickOptionsGrid">
+        <!-- Injected via JS -->
+      </div>
+
+      <!-- Direct Text Input (Supports native phone keyboard dictation mic!) -->
+      <div class="text-ans-row">
+        <input type="text" id="manualAnswerInput" class="input-ans" placeholder="Или напиши ответ / нажми 🎙 на клавиатуре..." />
+        <button class="btn-send-ans" onclick="sendManualAnswer()">ОТПРАВИТЬ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Winner Topic Chooser Overlay -->
+  <div class="picker-overlay" id="pickerOverlay">
+    <div class="picker-title">🎉 ТЫ УГАДАЛ!</div>
+    <div class="picker-subtitle">Выбирай следующий вопрос на табло:</div>
+    <div class="picker-grid" id="pickerGrid">
+      <!-- Injected via JS -->
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+    let playerId = localStorage.getItem('si_player_id');
+    if (!playerId) {
+      playerId = 'p_' + Math.random().toString(36).substr(2, 9);
+      localStorage.setItem('si_player_id', playerId);
+    }
+
+    let playerName = localStorage.getItem('si_player_name') || '';
+    let isBuzzerActive = false;
+
+    if (playerName) {
+      document.getElementById('inputName').value = playerName;
+    }
+
+    function selectQuickName(name) {
+      document.getElementById('inputName').value = name;
+      joinGame();
+    }
+
+    function joinGame() {
+      const name = document.getElementById('inputName').value.trim();
+      if (!name) {
+        alert('Введи имя!');
+        return;
+      }
+      playerName = name;
+      localStorage.setItem('si_player_name', name);
+      document.getElementById('userName').innerText = name;
+      document.getElementById('screenJoin').style.display = 'none';
+
+      connectPlayerWS();
+    }
+
+    function connectPlayerWS() {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${window.location.host}/ws/player/${playerId}`);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ action: 'join', name: playerName }));
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === 'state_update') {
+          handleStateUpdate(data.state);
+        } else if (data.type === 'buzzer_hit') {
+          if (data.winner_id === playerId) {
+            triggerHaptic(true);
+          } else {
+            triggerHaptic(false);
+          }
+        }
+      };
+
+      ws.onclose = () => {
+        setTimeout(connectPlayerWS, 2000);
+      };
+    }
+
+    let latestState = null;
+
+    function handleStateUpdate(state) {
+      latestState = state;
+      const me = state.players.find(p => p.id === playerId);
+      if (me) {
+        document.getElementById('userScore').innerText = me.score;
+      }
+
+      const q = state.current_question;
+      const bBtn = document.getElementById('buzzerBtn');
+      const hint = document.getElementById('statusHint');
+      const ansPanel = document.getElementById('answerPanel');
+      const btnPicker = document.getElementById('btnOpenPicker');
+
+      // Autonomous mode: If no question is active, anyone or the designated picker can pick!
+      const canPick = !q && (!state.picker || state.picker.player_id === playerId);
+      if (canPick) {
+        btnPicker.style.display = 'block';
+        hint.innerText = (state.picker && state.picker.player_id === playerId) ? 'Твой ход! Выбирай категорию!' : 'Нажми кнопку ниже, чтобы выбрать вопрос!';
+      } else {
+        btnPicker.style.display = 'none';
+      }
+
+      // Check if I am the picker
+      const pickerOverlay = document.getElementById('pickerOverlay');
+      if (state.picker && state.picker.player_id === playerId && !q) {
+        pickerOverlay.classList.add('open');
+        renderPickerGrid(state.themes);
+      } else {
+        pickerOverlay.classList.remove('open');
+      }
+
+      if (q) {
+        document.getElementById('bannerTheme').innerText = q.theme_name;
+        document.getElementById('bannerPrice').innerText = `${q.price} ОЧКОВ`;
+
+        if (state.buzzer.winner_id === playerId) {
+          bBtn.className = 'buzzer-btn winner';
+          bBtn.innerText = 'ТВОЙ ОТВЕТ!';
+          hint.innerText = 'Отвечай вслух или выбери вариант ниже!';
+          ansPanel.style.display = 'flex';
+          isBuzzerActive = false;
+
+          // Render Quick Options
+          renderQuickOptions(q.options || []);
+        } else if (state.buzzer.winner_name) {
+          bBtn.className = 'buzzer-btn other-won';
+          bBtn.innerText = state.buzzer.winner_name.toUpperCase();
+          hint.innerText = `Отвечает ${state.buzzer.winner_name}...`;
+          ansPanel.style.display = 'none';
+          isBuzzerActive = false;
+        } else if (state.buzzer.active) {
+          bBtn.className = 'buzzer-btn active';
+          bBtn.innerText = 'ЖМИ!';
+          hint.innerText = 'Кнопка активна! Нажимай скорее!';
+          ansPanel.style.display = 'none';
+          isBuzzerActive = true;
+        } else {
+          bBtn.className = 'buzzer-btn';
+          bBtn.innerText = 'СЛУШАЙ';
+          hint.innerText = 'Ведущий зачитывает вопрос...';
+          ansPanel.style.display = 'none';
+          isBuzzerActive = false;
+        }
+      } else {
+        document.getElementById('bannerTheme').innerText = 'ОЖИДАНИЕ';
+        document.getElementById('bannerPrice').innerText = 'ВЫБОР ВОПРОСА';
+        bBtn.className = 'buzzer-btn';
+        bBtn.innerText = 'ЖДИ';
+        hint.innerText = 'Ведущий выбирает категорию...';
+        ansPanel.style.display = 'none';
+        isBuzzerActive = false;
+      }
+    }
+
+    function renderQuickOptions(options) {
+      const container = document.getElementById('quickOptionsGrid');
+      container.innerHTML = '';
+      if (!options || options.length === 0) {
+        container.style.display = 'none';
+        return;
+      }
+      container.style.display = 'grid';
+      options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'btn-opt';
+        btn.innerText = opt;
+        btn.onclick = () => {
+          sendAnswer(opt);
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    function pressBuzzer() {
+      if (!ws || !isBuzzerActive) return;
+      triggerHaptic(true);
+      ws.send(JSON.stringify({ action: 'buzz' }));
+    }
+
+    function triggerHaptic(strong) {
+      if (navigator.vibrate) {
+        navigator.vibrate(strong ? [100, 50, 100] : [40]);
+      }
+    }
+
+    function sendManualAnswer() {
+      const text = document.getElementById('manualAnswerInput').value.trim();
+      if (!text) return;
+      sendAnswer(text);
+    }
+
+    function sendAnswer(text) {
+      if (!ws) return;
+      ws.send(JSON.stringify({
+        action: 'submit_answer',
+        text: text
+      }));
+      document.getElementById('statusHint').innerText = `Отправлено: «${text}»`;
+    }
+
+    // Winner Picker Grid
+    function renderPickerGrid(themes) {
+      const pGrid = document.getElementById('pickerGrid');
+      pGrid.innerHTML = '';
+
+      themes.forEach((theme, tIdx) => {
+        const group = document.createElement('div');
+        group.className = 'picker-theme-group';
+
+        const tTitle = document.createElement('div');
+        tTitle.className = 'picker-theme-name';
+        tTitle.innerText = theme.name;
+        group.appendChild(tTitle);
+
+        const row = document.createElement('div');
+        row.className = 'picker-prices-row';
+
+        theme.questions.forEach((q, qIdx) => {
+          const qBtn = document.createElement('div');
+          qBtn.className = 'btn-pick-q' + (q.is_opened ? ' disabled' : '');
+          qBtn.innerText = q.price;
+
+          if (!q.is_opened) {
+            qBtn.onclick = () => {
+              if (ws) {
+                ws.send(JSON.stringify({
+                  action: 'select_question',
+                  theme_idx: tIdx,
+                  q_idx: qIdx,
+                }));
+                document.getElementById('pickerOverlay').classList.remove('open');
+              }
+            };
+          }
+          row.appendChild(qBtn);
+        });
+
+        group.appendChild(row);
+        pGrid.appendChild(group);
+      });
+    }
+
+    function openPickerModal() {
+      if (!latestState) return;
+      document.getElementById('pickerOverlay').classList.add('open');
+      renderPickerGrid(latestState.themes);
+    }
+
+    if (playerName) {
+      joinGame();
+    }
+  </script>
+</body>
+</html>
