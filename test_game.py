@@ -40,7 +40,7 @@ async def test_full_game():
             p1_msg = json.loads(await ws_p1.recv())
 
         q = p1_msg["state"]["current_question"]
-        print(f"[TEST] Question opened on phones: «{q['question']}» (Цена: {q['price']})")
+        print(f"[TEST] Question opened on phones: «{q['content'][0]['value']}» (Цена: {q['price']})")
         assert q["price"] == 100
         assert p1_msg["state"]["buzzer"]["active"] is True
 

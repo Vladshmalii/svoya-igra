@@ -223,7 +223,7 @@
     .question-modal {
       width: 100%;
       max-width: 1020px;
-      max-height: 94vh;
+      height: 94vh;
       background: #0f172a;
       border: 2px solid #334155;
       border-radius: 14px;
@@ -254,14 +254,22 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      flex: 1;
+      flex-shrink: 0;
+      max-height: 24vh;
+      overflow-y: auto;
+      white-space: pre-line;
       padding: 6px 0;
     }
 
     /* Media Clues */
-    #mediaContainer { flex-shrink: 0; }
-    #qImage { max-height: 200px; max-width: 100%; object-fit: contain; border-radius: 8px; margin: 0 auto; border: 2px solid #334155; display: block; }
-    #qAudioWave { padding: 10px; background: rgba(124, 58, 237, 0.2); border: 1px solid #7c3aed; border-radius: 8px; color: #c4b5fd; font-weight: 800; font-size: 14px; text-align: center; }
+    #mediaContainer { flex: 1; min-height: 0; display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; overflow: hidden; }
+    #mediaContainer img, #mediaContainer video { max-height: 100%; max-width: 100%; min-height: 0; object-fit: contain; border-radius: 8px; border: 2px solid #334155; }
+    #mediaContainer .pin-wrap { position: relative; height: 100%; display: flex; overflow: hidden; }
+    #mediaContainer .pin { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 5px solid #ef4444; border-radius: 50%; box-shadow: 0 0 0 4px #fff, 0 0 0 4000px rgba(0,0,0,0.65); animation: pin-pulse 0.8s infinite alternate; }
+    @keyframes pin-pulse { from { transform: scale(1); } to { transform: scale(1.6); } }
+    #mediaContainer audio { width: 100%; max-width: 480px; }
+    #mediaContainer p { width: 100%; text-align: center; font-size: 20px; font-weight: 700; white-space: pre-line; }
+    .btn-header option { background: #1e293b; }
 
     /* Voice Answer Box */
     #voiceAnswerBox {
@@ -370,6 +378,10 @@
 </head>
 <body>
 
+  <div id="startOverlay" style="position: fixed; inset: 0; z-index: 90; background: rgba(4,7,13,0.96); display: flex; align-items: center; justify-content: center;">
+    <button class="btn-action btn-correct" style="font-size: 28px; padding: 24px 48px;" onclick="startShow()">▶ НАЧАТЬ ИГРУ (звук и микрофон)</button>
+  </div>
+
   <!-- Header -->
   <header>
     <div class="logo-area">
@@ -382,8 +394,10 @@
     </div>
 
     <div class="header-actions">
+      <select class="btn-header" id="packSelect" aria-label="Пак вопросов" onchange="loadPack(this.value)"></select>
+      <select class="btn-header" id="roundSelect" aria-label="Раунд" onchange="send({action: 'set_round', idx: Number(this.value)})"></select>
       <button class="btn-header" onclick="openKeyModal()">⚙️ Ключ OpenAI</button>
-      <button class="btn-header" onclick="speakAI()">🔊 Озвучить AI</button>
+      <button class="btn-header" onclick="speak(gameState.ai_host.speech)">🔊 Повторить</button>
       <button class="btn-header" onclick="resetGame()">🔄 Сброс игры</button>
     </div>
   </header>
@@ -401,10 +415,10 @@
     <div class="sidebar">
       <!-- QR Code -->
       <div class="qr-card">
-        <img src="/static/qr.png" class="qr-img" alt="QR Code" />
+        <img src="/api/qr" class="qr-img" alt="QR Code" />
         <div class="qr-info">
           <div class="qr-title">📱 ИГРАТЬ С ТЕЛЕФОНА</div>
-          <div class="qr-url" id="joinUrl">212.47.69.32:7777/play</div>
+          <div class="qr-url" id="joinUrl"></div>
         </div>
       </div>
 
@@ -442,14 +456,8 @@
         Текст вопроса появится здесь...
       </div>
 
-      <!-- Media Clues: Image & Audio -->
-      <div id="mediaContainer" style="display: none; text-align: center;">
-        <img id="qImage" style="display: none;" />
-        <div id="qAudioWave" style="display: none;">
-          🎵 СЛУШАЙТЕ ХИТ... ЖМИТЕ КНОПКУ, ЧТОБЫ НАЗВАТЬ!
-          <audio id="qAudio"></audio>
-        </div>
-      </div>
+      <!-- Media Clues -->
+      <div id="mediaContainer"></div>
 
       <!-- Voice Answer Box from Player's Phone -->
       <div id="voiceAnswerBox" style="display: none;">
@@ -508,6 +516,7 @@
           <button class="btn-action btn-wrong" onclick="awardPoints(false)">❌ НЕПРАВИЛЬНО (-<span id="btnMinusPrice">100</span>)</button>
         </div>
         <div style="display: flex; gap: 8px;">
+          <button class="btn-action btn-close" id="btnOverturn" style="display:none" onclick="send({action: 'overturn'})">⚖️ ЗАСЧИТАТЬ ВСЁ-ТАКИ</button>
           <button class="btn-action btn-reveal" onclick="revealAnswer()">💡 ОТВЕТ</button>
           <button class="btn-action btn-close" onclick="closeQuestion()">✖ ЗАКРЫТЬ</button>
         </div>
@@ -546,6 +555,7 @@
         if (data.type === 'state_update') {
           gameState = data.state;
           renderGame();
+          voiceTick();
         } else if (data.type === 'buzzer_hit') {
           playBuzzerSound();
         }
@@ -574,34 +584,37 @@
 
       document.getElementById('roundName').innerText = gameState.round_name || 'Раунд';
       document.getElementById('aiSpeech').innerText = gameState.ai_host.speech;
-      document.getElementById('joinUrl').innerText = window.location.host + '/play';
+
+      fillSelect('packSelect', gameState.packs.map(f => [f, f.replace(/\.siq$/, '')]), gameState.pack_file);
+      fillSelect('roundSelect', gameState.rounds.map((n, i) => [i, n]), gameState.round_idx);
 
       // Render Board (5 columns x 8 rows)
       const board = document.getElementById('boardGrid');
       board.innerHTML = '';
 
-      // 1. Theme Headers
-      gameState.themes.forEach(t => {
+      const themes = gameState.themes;
+      const rows = Math.max(1, ...themes.map(t => t.questions.length));
+      board.style.gridTemplateColumns = `repeat(${themes.length}, 1fr)`;
+      board.style.gridTemplateRows = `auto repeat(${rows}, 1fr)`;
+
+      themes.forEach(t => {
         const th = document.createElement('div');
         th.className = 'theme-header';
         th.innerText = t.name;
         board.appendChild(th);
       });
 
-      // 2. Question Cells (Row by Row: 8 rows of 5 columns)
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 5; c++) {
-          const theme = gameState.themes[c];
+      for (let r = 0; r < rows; r++) {
+        themes.forEach((theme, c) => {
           const q = theme.questions[r];
           const cell = document.createElement('div');
-          cell.className = 'question-cell' + (q.is_opened ? ' opened' : '');
-          cell.innerText = q.price;
-
-          if (!q.is_opened) {
+          cell.className = 'question-cell' + (!q || q.is_opened ? ' opened' : '');
+          cell.innerText = q ? q.price : '';
+          if (q && !q.is_opened) {
             cell.onclick = () => selectQuestion(c, r);
           }
           board.appendChild(cell);
-        }
+        });
       }
 
       // Render Players
@@ -612,10 +625,13 @@
       gameState.players.forEach(p => {
         const row = document.createElement('div');
         row.className = 'player-row' + (p.is_winner ? ' buzzer-winner' : '');
-        row.innerHTML = `
-          <div class="p-name">${p.is_winner ? '🚨 ' : ''}${p.name}</div>
-          <div class="p-score">${p.score}</div>
-        `;
+        const nameEl = document.createElement('div');
+        nameEl.className = 'p-name';
+        nameEl.innerText = (p.is_winner ? '🚨 ' : '') + p.name;
+        const scoreEl = document.createElement('div');
+        scoreEl.className = 'p-score';
+        scoreEl.innerText = p.score;
+        row.append(nameEl, scoreEl);
         pList.appendChild(row);
       });
 
@@ -626,40 +642,12 @@
         modal.classList.add('open');
         document.getElementById('modalTheme').innerText = q.theme_name;
         document.getElementById('modalPrice').innerText = q.price;
-        document.getElementById('modalQuestion').innerText = q.question;
+        document.getElementById('modalQuestion').innerText =
+          q.content.filter(b => b.type === 'text').map(b => b.value).join('\n');
         document.getElementById('btnPlusPrice').innerText = q.price;
         document.getElementById('btnMinusPrice').innerText = q.price;
 
-        // Handle Media Clues
-        const mediaContainer = document.getElementById('mediaContainer');
-        const qImg = document.getElementById('qImage');
-        const qWave = document.getElementById('qAudioWave');
-        const qAudio = document.getElementById('qAudio');
-
-        if (q.image) {
-          mediaContainer.style.display = 'block';
-          qImg.style.display = 'block';
-          qImg.src = q.image;
-        } else {
-          qImg.style.display = 'none';
-        }
-
-        if (q.audio) {
-          mediaContainer.style.display = 'block';
-          qWave.style.display = 'block';
-          if (!qAudio.src.endsWith(q.audio)) {
-            qAudio.src = q.audio;
-            qAudio.play().catch(() => {});
-          }
-        } else {
-          qWave.style.display = 'none';
-          qAudio.pause();
-        }
-
-        // If someone buzzed, pause audio
-        if (gameState.buzzer.winner_name && q.audio) {
-          qAudio.pause();
-        }
+        renderMedia(q);
 
         // Voice Answer display
         const voiceBox = document.getElementById('voiceAnswerBox');
@@ -675,15 +663,20 @@
         updatePlayerAnimation(gameState.buzzer.winner_name);
 
         const bBox = document.getElementById('buzzerStatusBox');
-        if (gameState.buzzer.winner_name) {
+        if (q.state === 'judging') {
+          bBox.className = 'buzzer-status-box';
+          bBox.innerText = '🤖 ИИ ПРОВЕРЯЕТ ОТВЕТ...';
+        } else if (gameState.buzzer.winner_name) {
           bBox.className = 'buzzer-status-box winner';
-          bBox.innerText = `🚨 ОТВЕЧАЕТ: ${gameState.buzzer.winner_name.toUpperCase()}!`;
+          bBox.innerText = q.tap_image
+            ? `👉 ${gameState.buzzer.winner_name.toUpperCase()}, ПОКАЖИ МЕСТО НА ТЕЛЕФОНЕ!`
+            : `🚨 ОТВЕЧАЕТ: ${gameState.buzzer.winner_name.toUpperCase()}!`;
         } else if (gameState.buzzer.active) {
           bBox.className = 'buzzer-status-box active';
           bBox.innerText = '⚡ КНОПКИ АКТИВНЫ! НАЖИМАЙТЕ НА ТЕЛЕФОНАХ!';
         } else {
           bBox.className = 'buzzer-status-box';
-          bBox.innerText = 'Ожидание...';
+          bBox.innerText = q.state === 'judging' ? '🤖 ИИ ПРОВЕРЯЕТ ОТВЕТ...' : 'Ожидание...';
         }
 
         const ansBox = document.getElementById('answerBox');
@@ -693,9 +686,72 @@
         } else {
           ansBox.style.display = 'none';
         }
+        // once the answer is on screen, give the answer picture or video all the room
+        const bigAnswer = (q.state === 'answered' || q.state === 'revealed') && q.reveal.length > 0;
+        bBox.style.display = bigAnswer ? 'none' : '';
+        if (bigAnswer) {
+          voiceBox.style.display = 'none';
+          document.getElementById('playerAnimationLayer').style.display = 'none';
+        }
+
+        const overturn = gameState.last_answer && gameState.last_answer.rejected && !gameState.buzzer.winner_id;
+        document.getElementById('btnOverturn').style.display = overturn ? '' : 'none';
       } else {
         modal.classList.remove('open');
+        document.getElementById('mediaContainer').replaceChildren(); // stops audio and video
+        shownMedia = '';
       }
+    }
+
+    function send(data) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
+    }
+
+    function fillSelect(id, items, selected) {
+      const el = document.getElementById(id);
+      el.replaceChildren(...items.map(([value, label]) => new Option(label, value)));
+      el.value = selected;
+    }
+
+    function loadPack(file) {
+      if (confirm('Загрузить другой пак? Счёт обнулится.')) send({ action: 'load_pack', file });
+      else renderGame();
+    }
+
+    // Media is rebuilt only when the question or its phase changes, so playback is not restarted.
+    let shownMedia = '';
+    function renderMedia(q) {
+      const box = document.getElementById('mediaContainer');
+      const shown = q.state === 'answered' || q.state === 'revealed';
+      const revealed = shown && q.reveal.length > 0;
+      const key = q.id + (revealed ? ':answer' : '');
+      if (key !== shownMedia) {
+        shownMedia = key;
+        const blocks = revealed ? q.reveal : q.content.filter(b => b.type !== 'text');
+        box.replaceChildren(...blocks.map(b => {
+          const el = document.createElement({ text: 'p', image: 'img', audio: 'audio', video: 'video' }[b.type]);
+          if (b.type === 'text') el.innerText = b.value;
+          else el.src = b.value;
+          if (b.type === 'audio' || b.type === 'video') { el.controls = true; el.playsInline = true; }
+          if (!b.point) return el;
+          const wrap = document.createElement('div');
+          wrap.className = 'pin-wrap';
+          const pin = document.createElement('div');
+          pin.className = 'pin';
+          pin.style.left = b.point[0] * 100 + '%';
+          pin.style.top = b.point[1] * 100 + '%';
+          wrap.append(el, pin);
+          return wrap;
+        }));
+        const first = box.querySelector('video, audio'); // starts after the host has finished talking
+        if (first) first.dataset.held = '1';
+      }
+      // pause while someone is answering, resume if the answer was wrong
+      const busy = speaking || (!shown && (gameState.buzzer.winner_id || q.state === 'judging'));
+      box.querySelectorAll('video, audio').forEach(el => {
+        if (busy && !el.paused) { el.pause(); el.dataset.held = '1'; }
+        else if (!busy && el.dataset.held) { delete el.dataset.held; el.play().catch(() => {}); }
+      });
     }
 
     function selectQuestion(tIdx, qIdx) {
@@ -751,16 +807,6 @@
         osc.start();
         osc.stop(ctx.currentTime + 0.4);
       } catch (e) {}
-    }
-
-    function speakAI() {
-      if (!gameState || !window.speechSynthesis) return;
-      const text = gameState.ai_host.speech;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ru-RU';
-      u.rate = 1.05;
-      window.speechSynthesis.speak(u);
     }
 
     function updatePlayerAnimation(winnerName) {
@@ -830,7 +876,115 @@
       }
     }
 
+    // ---- Voice: the host speaks, the TV computer's microphone listens ----
+    let started = false, speaking = false, spokenText = '', mic = null, heardKey = '', recorder = null, ears = null;
+    const voice = new Audio();
+
+    async function startShow() {
+      started = true;
+      document.getElementById('startOverlay').remove();
+      voice.play().catch(() => {}); // the click unlocks sound
+      ears = new AudioContext(); // created on the click, otherwise it may stay suspended
+      try {
+        mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        alert('Микрофон недоступен. Открой табло по адресу http://localhost:7777 и разреши микрофон. Ответы можно писать с телефона.');
+      }
+      renderGame();
+    }
+
+    function setSpeaking(value) {
+      speaking = value;
+      if (gameState && gameState.current_question) renderMedia(gameState.current_question);
+      if (!value) listen();
+    }
+
+    function stopSpeech() {
+      voice.pause();
+      window.speechSynthesis?.cancel();
+      speaking = false;
+    }
+
+    function speak(text) {
+      stopSpeech();
+      setSpeaking(true);
+      const done = () => { if (spokenText === text) setSpeaking(false); };
+      const fallback = () => {
+        if (spokenText !== text) return;
+        if (!window.speechSynthesis) return done();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ru-RU';
+        u.onend = u.onerror = done;
+        window.speechSynthesis.speak(u);
+      };
+      voice.onended = done;
+      voice.onerror = fallback;
+      voice.src = '/api/speech?t=' + Date.now();
+      voice.defaultPlaybackRate = 1.15; // a bit brisker than the model's pace, pitch is preserved
+      voice.play().catch(() => {});
+    }
+
+    function voiceTick() {
+      if (!started) return;
+      const winner = gameState.buzzer.winner_id;
+      const speech = gameState.ai_host.speech;
+      if (speech !== spokenText) {
+        spokenText = speech;
+        // on a buzz the beep is enough: the microphone must open at once
+        if (winner && gameState.current_question?.state === 'reading') { stopSpeech(); setSpeaking(false); }
+        else speak(speech);
+      }
+      if (recorder && (!winner || gameState.current_question?.state !== 'reading')) recorder.stop();
+      listen();
+    }
+
+    // Records from the buzz until the player falls silent.
+    function listen() {
+      const q = gameState && gameState.current_question;
+      const winner = gameState && gameState.buzzer.winner_id;
+      if (!mic || speaking || recorder || !q || q.tap_image || q.state !== 'reading' || !winner || !gameState.ai_host.has_key) return;
+      const key = q.id + ':' + winner;
+      if (key === heardKey) return;
+      heardKey = key;
+
+      const analyser = ears.createAnalyser();
+      const source = ears.createMediaStreamSource(mic);
+      source.connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const chunks = [];
+      const begun = Date.now();
+      let lastSound = 0, peak = 0;
+      const rec = recorder = new MediaRecorder(mic, { mimeType: 'audio/webm' });
+      const status = text => { document.getElementById('buzzerStatusBox').innerText = text; };
+      const timer = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        const level = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+        const now = Date.now();
+        if (now - begun < 500) return; // the buzzer beep is still sounding
+        peak = Math.max(peak, level);
+        // relative to the loudest moment, so room noise behind the speaker counts as silence
+        if (level > Math.max(0.02, peak * 0.3)) lastSound = now;
+        const quiet = lastSound ? now - lastSound > 900 : now - begun > 6000;
+        if ((quiet || now - begun > 9000) && rec.state === 'recording') rec.stop();
+      }, 100);
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.onstop = () => {
+        clearInterval(timer);
+        source.disconnect();
+        recorder = null;
+        if (!lastSound) return status('🎙 Ничего не услышал. Напиши ответ на телефоне.');
+        if (gameState.buzzer.winner_id !== winner || gameState.current_question?.state !== 'reading') return;
+        fetch(`/api/voice_answer?player_id=${encodeURIComponent(winner)}&question_id=${q.id}`,
+          { method: 'POST', body: new Blob(chunks, { type: 'audio/webm' }) })
+          .then(r => r.json())
+          .then(d => { if (!d.text) status('🎙 Не разобрал. Напиши ответ на телефоне.'); });
+      };
+      rec.start();
+      status(`🎙 ${gameState.buzzer.winner_name.toUpperCase()}, ГОВОРИ! СЛУШАЮ...`);
+    }
+
     connectWS();
+    fetch('/api/join_url').then(r => r.json()).then(d => document.getElementById('joinUrl').innerText = d.url);
   </script>
 </body>
 </html>

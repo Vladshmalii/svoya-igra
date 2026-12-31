@@ -20,6 +20,10 @@ Thumbs.db
 *.swp
 *.swo
 
+# Question packs from Steam and their unpacked media
+packs/*.siq
+media/
+
 # Logs
 *.log
 logs/

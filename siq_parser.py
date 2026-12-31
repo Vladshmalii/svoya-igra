@@ -1,93 +1,111 @@
-import os
-import zipfile
+"""Reads SIGame .siq packs (zip + content.xml, format 4 and 5) into the game's pack structure."""
+import hashlib
+import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from urllib.parse import quote, unquote
 
-def parse_siq_file(siq_path: Path, extract_media_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Parse a .siq file (which is a ZIP archive with content.xml and media)."""
-    if not zipfile.is_zipfile(siq_path):
-        raise ValueError(f"File {siq_path} is not a valid zip/siq archive")
+FOLDERS = {"image": "Images", "audio": "Audio", "voice": "Audio", "video": "Video"}
+FINAL_PRICE = 1000  # finals are bet-based in SIGame (price 0); we play them as normal questions
 
-    with zipfile.ZipFile(siq_path, "r") as z:
-        if "content.xml" not in z.namelist():
-            raise ValueError("content.xml not found inside .siq")
 
-        xml_data = z.read("content.xml")
-        root = ET.fromstring(xml_data)
+def parse_siq_file(siq_path: Path, media_dir: Path, media_url: str) -> dict:
+    """Unpacks referenced media into media_dir and returns {name, rounds}."""
+    with zipfile.ZipFile(siq_path) as z:
+        root = ET.fromstring(z.read("content.xml"))
+        for el in root.iter():  # drop XML namespaces
+            el.tag = el.tag.split("}")[-1]
+        entries = {unquote(n): n for n in z.namelist()}
 
-        # XML namespace handling
-        ns = ""
-        if root.tag.startswith("{"):
-            ns = root.tag.split("}")[0] + "}"
+        def block(kind: str, value: str, is_ref: bool):
+            """One piece of content: {type, value}. None if empty or the file is missing."""
+            kind = "audio" if kind == "voice" else (kind or "text")
+            if kind not in FOLDERS:
+                return {"type": "text", "value": value} if value else None
+            if not is_ref:
+                return {"type": kind, "value": value} if value.startswith(("http://", "https://")) else None
+            entry = entries.get(f"{FOLDERS[kind]}/{value}") or entries.get(f"{FOLDERS[kind]}/{quote(value)}")
+            if not entry:
+                return None
+            # hashed file name: nothing from the archive ever becomes a path or needs URL escaping
+            name = hashlib.md5(entry.encode()).hexdigest() + Path(value).suffix.lower()
+            target = media_dir / name
+            if not target.exists():
+                media_dir.mkdir(parents=True, exist_ok=True)
+                part = target.with_suffix(".part")
+                with z.open(entry) as src, open(part, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                part.replace(target)
+            return {"type": kind, "value": f"{media_url}/{name}"}
 
-        package_name = root.attrib.get("name", siq_path.stem)
-        rounds_data = []
+        def blocks(items):
+            found = []
+            for it in items:
+                raw = (it.text or "").strip()
+                is_ref = it.get("isRef", "").lower() == "true" or raw.startswith("@")
+                found.append(block(it.get("type", ""), raw.lstrip("@"), is_ref))
+            return [b for b in found if b]
 
-        # If extract_media_dir is given, extract Images and Audio
-        if extract_media_dir:
-            extract_media_dir.mkdir(parents=True, exist_ok=True)
-            for file_name in z.namelist():
-                if file_name.startswith("Images/") or file_name.startswith("Audio/"):
-                    z.extract(file_name, extract_media_dir)
+        def question(q, final: bool):
+            params = {p.get("name"): p for p in q.findall("params/param")}
+            content, reveal, options = [], [], []
+            if params:  # format 5
+                content = blocks(params["question"].findall("item")) if "question" in params else []
+                if "answer" in params:
+                    reveal = blocks(params["answer"].findall("item"))
+            else:  # format 4: everything after the "marker" atom belongs to the answer
+                target = content
+                for atom in q.findall("scenario/atom"):
+                    if atom.get("type") == "marker":
+                        target = reveal
+                        continue
+                    target.extend(blocks([atom]))
 
-        for r_idx, r_elem in enumerate(root.findall(f".//{ns}round")):
-            round_name = r_elem.attrib.get("name", f"Раунд {r_idx + 1}")
-            themes_data = []
+            right = [a.text.strip() for a in q.findall("right/answer") if a.text and a.text.strip()]
+            answer_type = params["answerType"].text if "answerType" in params else "text"
+            if answer_type == "select" and "answerOptions" in params:
+                for p in params["answerOptions"].findall("param"):
+                    parts = blocks(p.findall("item"))
+                    text = " ".join(b["value"] for b in parts if b["type"] == "text")
+                    options.append({"key": p.get("name"), "text": text or p.get("name")})
+                    media = [b for b in parts if b["type"] != "text"]
+                    if media:
+                        content += [{"type": "text", "value": f"{p.get('name')}:"}] + media
 
-            for t_elem in r_elem.findall(f".//{ns}theme"):
-                theme_name = t_elem.attrib.get("name", "Тема")
-                questions_data = []
+            correct = next((o["text"] for o in options if right and o["key"] == right[0]), None)
+            deviation = params["answerDeviation"].text if "answerDeviation" in params else 0
+            price = int(q.get("price") or 0)
+            tap = None
+            image = next((b["value"] for b in content if b["type"] == "image"), None)
+            if answer_type == "point" and right and image:  # "find it on the picture": right is "x,y,aspect"
+                x, y, aspect = (float(v) for v in right[0].split(","))
+                tap = {"image": image, "point": [x, y, aspect]}
+                reveal = reveal + [{"type": "image", "value": image, "point": [x, y]}]
+                correct = "место отмечено на картинке"
+            return {
+                "price": price if price > 0 else (FINAL_PRICE if final else 100),
+                "content": content or [{"type": "text", "value": "Вопрос без содержимого"}],
+                "reveal": reveal,
+                "answer": correct or (right[0] if right else "Ответ показан на экране"),
+                "accept": [correct] if correct else right,
+                "options": [o["text"] for o in options],
+                "answer_type": answer_type,
+                "deviation": float(deviation or 0),
+                "tap": tap,
+            }
 
-                for q_elem in t_elem.findall(f".//{ns}question"):
-                    price = int(q_elem.attrib.get("price", "100"))
+        rounds = []
+        for r in root.findall("rounds/round"):
+            final = r.get("type") == "final"
+            themes = []
+            for t in r.findall("themes/theme"):
+                questions = [question(q, final) for q in t.findall("questions/question")]
+                if questions:
+                    themes.append({"name": t.get("name", "Тема"), "questions": questions})
+            if themes:
+                rounds.append({"name": r.get("name") or f"Раунд {len(rounds) + 1}", "themes": themes})
 
-                    # Scenario text and media
-                    question_text = ""
-                    image_file = None
-                    audio_file = None
-
-                    for atom in q_elem.findall(f".//{ns}atom"):
-                        atom_type = atom.attrib.get("type", "")
-                        atom_text = (atom.text or "").strip()
-
-                        if atom_type == "image":
-                            image_file = atom_text.lstrip("@")
-                        elif atom_type == "voice" or atom_type == "audio":
-                            audio_file = atom_text.lstrip("@")
-                        elif not atom_type:
-                            if atom_text:
-                                question_text += atom_text + " "
-
-                    # Answers
-                    answers = []
-                    for ans_elem in q_elem.findall(f".//{ns}right/{ns}answer"):
-                        if ans_elem.text:
-                            answers.append(ans_elem.text.strip())
-
-                    answer_text = answers[0] if answers else "Ответ не указан"
-
-                    questions_data.append({
-                        "price": price,
-                        "question": question_text.strip() or f"Вопрос за {price}",
-                        "answer": answer_text,
-                        "image": f"/media/Images/{image_file}" if image_file else None,
-                        "audio": f"/media/Audio/{audio_file}" if audio_file else None,
-                    })
-
-                if questions_data:
-                    themes_data.append({
-                        "name": theme_name,
-                        "questions": questions_data,
-                    })
-
-            if themes_data:
-                rounds_data.append({
-                    "name": round_name,
-                    "themes": themes_data,
-                })
-
-        return {
-            "name": package_name,
-            "rounds": rounds_data,
-        }
+    if not rounds:
+        raise ValueError(f"No questions found in {siq_path.name}")
+    return {"name": root.get("name") or siq_path.stem, "rounds": rounds}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>Пульт игрока // Своя Игра</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
@@ -291,6 +291,7 @@
       overflow-y: auto;
     }
     .picker-overlay.open { display: flex; }
+    .btn-join:disabled { opacity: 0.35; }
     .picker-title {
       font-size: 16px;
       font-weight: 900;
@@ -325,7 +326,7 @@
     }
     .picker-prices-row {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
       gap: 6px;
     }
     .btn-pick-q {
@@ -393,10 +394,12 @@
       🎲 ВЫБРАТЬ ВОПРОС НА ТАБЛО
     </button>
 
+    <button class="btn-join" id="btnNext" style="display: none; margin-top: 14px; max-width: 360px;" onclick="ws.send(JSON.stringify({ action: 'close_question' }))">ДАЛЬШЕ ▶</button>
+
     <!-- Winner Answer Panel -->
     <div class="answer-panel" id="answerPanel">
       <div class="vocal-alert">
-        📢 ТВОЯ ОЧЕРЕДЬ! ГОВОРИ ВСЛУХ ИЛИ ВЫБИРАЙ:
+        📢 ТВОЯ ОЧЕРЕДЬ! ОТВЕЧАЙ:
       </div>
 
       <!-- 4 Quick Tap Options -->
@@ -409,6 +412,21 @@
         <input type="text" id="manualAnswerInput" class="input-ans" placeholder="Или напиши ответ / нажми 🎙 на клавиатуре..." />
         <button class="btn-send-ans" onclick="sendManualAnswer()">ОТПРАВИТЬ</button>
       </div>
+    </div>
+  </div>
+
+  <!-- "Find it on the picture" -->
+  <div id="tapScreen" style="display: none; position: fixed; inset: 0; z-index: 90; background: #090d16; flex-direction: column;">
+    <div id="tapTask" style="padding: 10px 14px; text-align: center; font-weight: 800; color: #fbbf24; font-size: 14px;"></div>
+    <div id="tapView" style="flex: 1; overflow: auto;">
+      <div id="tapWrap" style="position: relative; width: 100%; margin: 0 auto;">
+        <img id="tapImage" alt="Картинка: нажми на нужное место" style="display: block; width: 100%;" onclick="markPicture(event)">
+        <div id="tapMark" style="display: none; position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 4px solid #ef4444; border-radius: 50%; box-shadow: 0 0 0 3px #fff; pointer-events: none;"></div>
+      </div>
+    </div>
+    <div style="display: flex; gap: 8px; padding: 10px;">
+      <button class="btn-join" id="btnZoom" style="width: 110px; background: #334155; color: #fff;" onclick="setZoom(zoom >= 6 ? 1 : zoom === 1 ? 3 : 6)">🔍 1×</button>
+      <button class="btn-join" id="btnTapSend" style="flex: 1;" onclick="sendTap()">ЭТО ЗДЕСЬ ✔</button>
     </div>
   </div>
 
@@ -482,6 +500,7 @@
     }
 
     let latestState = null;
+    let answerFor = null;
 
     function handleStateUpdate(state) {
       latestState = state;
@@ -497,7 +516,14 @@
       const btnPicker = document.getElementById('btnOpenPicker');
 
       // Autonomous mode: If no question is active, anyone or the designated picker can pick!
-      const canPick = !q && (!state.picker || state.picker.player_id === playerId);
+      const canPick = !q && (!state.picker.player_id || state.picker.player_id === playerId);
+      const done = q && (q.state === 'answered' || q.state === 'revealed');
+      const mayClose = done && (!state.picker.player_id || state.picker.player_id === playerId);
+      document.getElementById('btnNext').style.display = mayClose ? 'block' : 'none';
+      if ((q ? q.id : null) !== answerFor) {
+        answerFor = q ? q.id : null;
+        document.getElementById('manualAnswerInput').value = '';
+      }
       if (canPick) {
         btnPicker.style.display = 'block';
         hint.innerText = (state.picker && state.picker.player_id === playerId) ? 'Твой ход! Выбирай категорию!' : 'Нажми кнопку ниже, чтобы выбрать вопрос!';
@@ -514,11 +540,19 @@
         pickerOverlay.classList.remove('open');
       }
 
+      renderTapScreen(q, state.buzzer.winner_id === playerId);
+
       if (q) {
         document.getElementById('bannerTheme').innerText = q.theme_name;
         document.getElementById('bannerPrice').innerText = `${q.price} ОЧКОВ`;
 
-        if (state.buzzer.winner_id === playerId) {
+        if (done || q.state === 'judging') {
+          bBtn.className = 'buzzer-btn';
+          bBtn.innerText = done ? 'ОТВЕТ НА ЭКРАНЕ' : 'ПРОВЕРЯЮ';
+          hint.innerText = done ? q.answer : 'ИИ проверяет ответ...';
+          ansPanel.style.display = 'none';
+          isBuzzerActive = false;
+        } else if (state.buzzer.winner_id === playerId) {
           bBtn.className = 'buzzer-btn winner';
           bBtn.innerText = 'ТВОЙ ОТВЕТ!';
           hint.innerText = 'Отвечай вслух или выбери вариант ниже!';
@@ -533,7 +567,7 @@
           hint.innerText = `Отвечает ${state.buzzer.winner_name}...`;
           ansPanel.style.display = 'none';
           isBuzzerActive = false;
-        } else if (state.buzzer.active) {
+        } else if (state.buzzer.active && !(me && me.is_failed)) {
           bBtn.className = 'buzzer-btn active';
           bBtn.innerText = 'ЖМИ!';
           hint.innerText = 'Кнопка активна! Нажимай скорее!';
@@ -542,7 +576,7 @@
         } else {
           bBtn.className = 'buzzer-btn';
           bBtn.innerText = 'СЛУШАЙ';
-          hint.innerText = 'Ведущий зачитывает вопрос...';
+          hint.innerText = me && me.is_failed ? 'Ты уже отвечал на этот вопрос' : 'Смотри на экран...';
           ansPanel.style.display = 'none';
           isBuzzerActive = false;
         }
@@ -555,6 +589,48 @@
         ansPanel.style.display = 'none';
         isBuzzerActive = false;
       }
+    }
+
+    // Full-screen "find it on the picture": zoom, scroll, tap to mark, then confirm.
+    let tapPoint = null, zoom = 1, tapFor = null;
+
+    function renderTapScreen(q, mine) {
+      const open = Boolean(q && q.tap_image && q.state === 'reading' && mine);
+      document.getElementById('tapScreen').style.display = open ? 'flex' : 'none';
+      if (!open) { tapFor = null; return; }
+      if (tapFor === q.id) return;
+      tapFor = q.id;
+      tapPoint = null;
+      document.getElementById('tapTask').innerText = q.content.filter(b => b.type === 'text').map(b => b.value).join(' ');
+      document.getElementById('tapImage').src = q.tap_image;
+      document.getElementById('tapMark').style.display = 'none';
+      document.getElementById('btnTapSend').disabled = true;
+      setZoom(1);
+    }
+
+    function setZoom(value) {
+      const view = document.getElementById('tapView');
+      const cx = (view.scrollLeft + view.clientWidth / 2) / view.scrollWidth;
+      const cy = (view.scrollTop + view.clientHeight / 2) / view.scrollHeight;
+      zoom = value;
+      document.getElementById('tapWrap').style.width = zoom * 100 + '%';
+      view.scrollLeft = cx * view.scrollWidth - view.clientWidth / 2;
+      view.scrollTop = cy * view.scrollHeight - view.clientHeight / 2;
+      document.getElementById('btnZoom').innerText = `🔍 ${zoom}×`;
+    }
+
+    function markPicture(e) {
+      const r = e.target.getBoundingClientRect();
+      tapPoint = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+      const mark = document.getElementById('tapMark');
+      mark.style.left = tapPoint[0] * 100 + '%';
+      mark.style.top = tapPoint[1] * 100 + '%';
+      mark.style.display = 'block';
+      document.getElementById('btnTapSend').disabled = false;
+    }
+
+    function sendTap() {
+      if (tapPoint) sendAnswer(tapPoint.map(v => v.toFixed(3)).join(','));
     }
 
     function renderQuickOptions(options) {
