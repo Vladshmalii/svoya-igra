@@ -41,6 +41,12 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 NO_PACK = {"name": "Нет паков", "rounds": [{"name": "Положите .siq в папку packs", "themes": []}]}
 
 PACK_TITLES = {
+    "4098_igrulki_muzyka.siq": "Игрульки, музыка, стим, риал лайф",
+    "6471_pack_by_mooduck_4.siq": "Pack by MooDuck 4 (Хиты 2008-2018)",
+    "novogodnyaya_solyanka_2027.siq": "Новогодняя Солянка (2027)",
+    "madesta_rofls_6.siq": "Мадеста, это Rofls 6: Праздничная",
+    "memy3_22.siq": "Мемы 3 (maik)",
+    "memy4_20.siq": "Мемы 4 (maik)",
     "eto_rofls_23792.siq": "ЭТО ROFLS",
     "karantineydzher_15332.siq": "Карантинейджер",
     "nu_pak_24662.siq": "Ну пак",
