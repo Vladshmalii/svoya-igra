@@ -11,12 +11,20 @@ from typing import Any, Dict, Optional, Set
 
 import httpx
 import qrcode
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from siq_parser import parse_siq_file
+
+load_dotenv()
+
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_TTS_MODEL = os.environ.get("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
+OPENAI_TTS_VOICE = os.environ.get("OPENAI_TTS_VOICE", "marin")
+OPENAI_TRANSCRIBE_MODEL = os.environ.get("OPENAI_TRANSCRIBE_MODEL", "gpt-4o-mini-transcribe")
 
 app = FastAPI(title="Новогодняя Своя Игра с AI-Ведущим")
 
@@ -94,7 +102,7 @@ async def ai_judge_answer(player_answer: str, q: Dict[str, Any]) -> Optional[boo
                 "https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {key}"},
                 json={
-                    "model": "gpt-4o-mini",
+                    "model": OPENAI_MODEL,
                     "messages": [
                         {"role": "system", "content": system},
                         {"role": "user", "content": json.dumps(task, ensure_ascii=False)},
@@ -119,12 +127,19 @@ class GameRoom:
         self.ai_host_speech = "Приветствую всех на «Своей Игре»! Сканируйте QR-код и занимайте места!"
         self.pack, self.pack_file, self.round_idx = NO_PACK, "", 0
         self.reset_game()
-        newest = sorted(PACKS_DIR.glob("*.siq"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if newest:
+        default_pack = os.environ.get("DEFAULT_PACK")
+        if default_pack and (PACKS_DIR / default_pack).exists():
             try:
-                self.set_pack(newest[0].name)
+                self.set_pack(default_pack)
             except Exception as e:
-                print(f"[Pack] {newest[0].name}: {type(e).__name__}: {e}")
+                print(f"[Pack] {default_pack}: {type(e).__name__}: {e}")
+        else:
+            newest = sorted(PACKS_DIR.glob("*.siq"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if newest:
+                try:
+                    self.set_pack(newest[0].name)
+                except Exception as e:
+                    print(f"[Pack] {newest[0].name}: {type(e).__name__}: {e}")
 
     def set_pack(self, filename: str):
         self.pack = load_pack(filename)
@@ -355,6 +370,9 @@ def lan_address() -> str:
 
 @app.get("/api/join_url")
 async def get_join_url(request: Request):
+    public_url = os.environ.get("PUBLIC_URL") or os.environ.get("APP_URL")
+    if public_url:
+        return {"url": f"{public_url.rstrip('/')}/play"}
     url = request.url
     host = lan_address() if url.hostname in ("localhost", "127.0.0.1") else url.hostname
     port = f":{url.port}" if url.port else ""
@@ -399,7 +417,7 @@ async def get_speech():
         request = http.build_request(
             "POST", f"{OPENAI_AUDIO}/speech",
             headers={"Authorization": f"Bearer {key}"},
-            json={"model": "gpt-4o-mini-tts", "voice": "marin", "input": text,
+            json={"model": OPENAI_TTS_MODEL, "voice": OPENAI_TTS_VOICE, "input": text,
                   "instructions": "Ты живой ведущий новогодней викторины среди друзей. Говори по-русски "
                                   "естественно и разговорно, с улыбкой и эмоциями, в быстром темпе, без дикторской манеры."},
         )
@@ -429,7 +447,7 @@ async def transcribe(audio: bytes) -> str:
                 f"{OPENAI_AUDIO}/transcriptions",
                 headers={"Authorization": f"Bearer {room.openai_api_key}"},
                 files={"file": ("answer.webm", audio, "audio/webm")},
-                data={"model": "gpt-4o-mini-transcribe"},
+                data={"model": OPENAI_TRANSCRIBE_MODEL},
             )
         resp.raise_for_status()
         return resp.json()["text"].strip()[:200]
