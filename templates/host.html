@@ -685,7 +685,7 @@
       document.getElementById('roundName').innerText = gameState.round_name || 'Раунд';
       document.getElementById('aiSpeech').innerText = gameState.ai_host.speech;
 
-      fillSelect('packSelect', gameState.packs.map(f => [f, f.replace(/\.siq$/, '')]), gameState.pack_file);
+      fillSelect('packSelect', gameState.packs.map(p => [p.file, p.name]), gameState.pack_file);
       fillSelect('roundSelect', gameState.rounds.map((n, i) => [i, n]), gameState.round_idx);
 
       // Render Board (Dynamic Columns & Rows)

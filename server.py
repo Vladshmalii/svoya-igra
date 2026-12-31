@@ -40,13 +40,25 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 
 NO_PACK = {"name": "Нет паков", "rounds": [{"name": "Положите .siq в папку packs", "themes": []}]}
 
+PACK_TITLES = {
+    "eto_rofls_23792.siq": "ЭТО ROFLS",
+    "karantineydzher_15332.siq": "Карантинейджер",
+    "nu_pak_24662.siq": "Ну пак",
+    "celestial_9.siq": "Солянка #9 Celestial",
+}
+
+def get_pack_display_name(filename: str) -> str:
+    if filename in PACK_TITLES:
+        return PACK_TITLES[filename]
+    return filename.replace(".siq", "").replace("_", " ").title()
 
 def load_pack(filename: str) -> Dict[str, Any]:
     return parse_siq_file(PACKS_DIR / filename, MEDIA_DIR / Path(filename).stem, f"/media/{Path(filename).stem}")
 
 
 def list_packs():
-    return sorted(p.name for p in PACKS_DIR.glob("*.siq"))
+    files = sorted(p.name for p in PACKS_DIR.glob("*.siq"))
+    return [{"file": f, "name": get_pack_display_name(f)} for f in files]
 
 
 # one shared client keeps the connection to OpenAI open, saving a handshake on every call
@@ -595,7 +607,7 @@ async def ws_host(websocket: WebSocket):
             elif action == "reset":
                 room.reset_game()
                 room.ai_host_speech = "Игра сброшена! Начинаем заново!"
-            elif action == "load_pack" and data.get("file") in list_packs():
+            elif action == "load_pack" and data.get("file") in [p["file"] for p in list_packs()]:
                 try:
                     room.set_pack(data["file"])
                     room.ai_host_speech = f"Пак «{room.pack['name']}» загружен!"
