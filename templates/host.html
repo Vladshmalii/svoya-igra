@@ -570,25 +570,72 @@
   <script>
     let ws = null;
     let gameState = null;
+    let lastMessageTime = Date.now();
+    let heartbeatTimer = null;
+    let pollFallbackTimer = null;
 
     function connectWS() {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${window.location.host}/ws/host`);
 
+      ws.onopen = () => {
+        lastMessageTime = Date.now();
+        console.log('[WS] Host connected');
+        heartbeatTimer = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ action: 'ping' }));
+          }
+          if (Date.now() - lastMessageTime > 7000) {
+            console.warn('[WS] Heartbeat timeout, reconnecting...');
+            try { ws.close(); } catch(e) {}
+            connectWS();
+          }
+        }, 3000);
+      };
+
       ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        if (data.type === 'state_update') {
-          gameState = data.state;
-          renderGame();
-          voiceTick();
-        } else if (data.type === 'buzzer_hit') {
-          playBuzzerSound();
+        lastMessageTime = Date.now();
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'state_update') {
+            gameState = data.state;
+            renderGame();
+            voiceTick();
+          } else if (data.type === 'buzzer_hit') {
+            playBuzzerSound();
+          }
+        } catch(err) {
+          console.error('[WS] Message handling error:', err);
         }
       };
 
       ws.onclose = () => {
-        setTimeout(connectWS, 2000);
+        if (heartbeatTimer) clearInterval(heartbeatTimer);
+        setTimeout(connectWS, 1500);
       };
+
+      ws.onerror = () => {
+        try { ws.close(); } catch(e) {}
+      };
+    }
+
+    // Background auto-polling fallback: if no WebSocket update arrives in 3s, sync via /api/state
+    if (!pollFallbackTimer) {
+      pollFallbackTimer = setInterval(async () => {
+        if (Date.now() - lastMessageTime > 2500) {
+          try {
+            const resp = await fetch('/api/state');
+            if (resp.ok) {
+              const state = await resp.json();
+              if (JSON.stringify(state) !== JSON.stringify(gameState)) {
+                gameState = state;
+                renderGame();
+              }
+            }
+          } catch(e) {}
+        }
+      }, 2000);
     }
 
     function renderGame() {

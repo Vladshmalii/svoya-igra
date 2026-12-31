@@ -245,7 +245,7 @@ class GameRoom:
     def open_question(self, t_idx: int, q_idx: int, pid: Optional[str] = None) -> bool:
         """pid is None for the host screen."""
         current = self.current_question
-        if current and current["state"] not in ("answered", "revealed"):
+        if current and current["state"] not in ("answered", "revealed", "manual"):
             return False
         if pid and (pid not in self.players or self.picker_player_id not in (None, pid)):
             return False
@@ -474,6 +474,11 @@ async def get_qr(request: Request):
     return Response(buf.getvalue(), media_type="image/png")
 
 
+@app.get("/api/state")
+async def get_state():
+    return room.get_public_state()
+
+
 class ApiKeyModel(BaseModel):
     api_key: str
 
@@ -571,7 +576,10 @@ async def ws_host(websocket: WebSocket):
             action = data.get("action")
             q = room.current_question
 
-            if action == "select_question":
+            if action == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+                continue
+            elif action == "select_question":
                 room.open_question(int(data["theme_idx"]), int(data["q_idx"]))
             elif action == "award":
                 pid = data.get("player_id")
@@ -619,7 +627,10 @@ async def ws_player(websocket: WebSocket, player_id: str):
             data = json.loads(await websocket.receive_text())
             action = data.get("action")
 
-            if action == "join":
+            if action == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+                continue
+            elif action == "join":
                 name = str(data.get("name", "")).strip()[:20] or "Игрок"
                 player = room.players.setdefault(player_id, {"score": 0})
                 player.update(name=name, connected=True, ws=websocket)

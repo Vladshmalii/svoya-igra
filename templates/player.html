@@ -520,30 +520,71 @@
       connectPlayerWS();
     }
 
+    let playerHeartbeat = null;
+    let playerLastMsg = Date.now();
+    let playerPollFallback = null;
+
     function connectPlayerWS() {
+      if (playerHeartbeat) clearInterval(playerHeartbeat);
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${window.location.host}/ws/player/${playerId}`);
 
       ws.onopen = () => {
+        playerLastMsg = Date.now();
         ws.send(JSON.stringify({ action: 'join', name: playerName }));
+        playerHeartbeat = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ action: 'ping' }));
+          }
+          if (Date.now() - playerLastMsg > 7000) {
+            try { ws.close(); } catch(e) {}
+            connectPlayerWS();
+          }
+        }, 3000);
       };
 
       ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        if (data.type === 'state_update') {
-          handleStateUpdate(data.state);
-        } else if (data.type === 'buzzer_hit') {
-          if (data.winner_id === playerId) {
-            triggerHaptic(true);
-          } else {
-            triggerHaptic(false);
+        playerLastMsg = Date.now();
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'state_update') {
+            handleStateUpdate(data.state);
+          } else if (data.type === 'buzzer_hit') {
+            if (data.winner_id === playerId) {
+              triggerHaptic(true);
+            } else {
+              triggerHaptic(false);
+            }
           }
+        } catch(err) {
+          console.error('[WS] Player msg error:', err);
         }
       };
 
       ws.onclose = () => {
-        setTimeout(connectPlayerWS, 2000);
+        if (playerHeartbeat) clearInterval(playerHeartbeat);
+        setTimeout(connectPlayerWS, 1500);
       };
+
+      ws.onerror = () => {
+        try { ws.close(); } catch(e) {}
+      };
+    }
+
+    if (!playerPollFallback) {
+      playerPollFallback = setInterval(async () => {
+        if (Date.now() - playerLastMsg > 2500) {
+          try {
+            const resp = await fetch('/api/state');
+            if (resp.ok) {
+              const state = await resp.json();
+              if (JSON.stringify(state) !== JSON.stringify(latestState)) {
+                handleStateUpdate(state);
+              }
+            }
+          } catch(e) {}
+        }
+      }, 2000);
     }
 
     let latestState = null;
